@@ -3,28 +3,40 @@ import { Canvas } from '@react-three/fiber/native';
 import { OrbitControls } from '@react-three/drei/native';
 import { Chalice } from './Chalice';
 import { Pedestal } from './Pedestal';
-import type { LevelConfig } from '@/game/leveling';
+import { MarbleSwarm } from './MarbleSwarm';
+import { PhysicsDriver } from './PhysicsDriver';
+import { useGameStore } from '../state/store';
 
 type ChaliceSceneProps = {
-  config: LevelConfig;
+  cameraDistance?: number;
 };
 
 /**
  * Root 3D scene. Renders the chalice on a pedestal with off-axis lighting
- * and a freely rotatable camera (OrbitControls). Touch input on the canvas
- * rotates the camera; pinch zooms.
+ * and a freely rotatable camera.
+ *
+ * NOTE on touch handling:
+ *   We deliberately set `enableZoom={false}` on OrbitControls because
+ *   three-stdlib's pinch handler has a race condition under R3F-native's
+ *   synthetic PointerEvent bridge — it intermittently reads the second
+ *   pointer position before that pointer has been registered, throwing
+ *   "Cannot read property 'x' of undefined". Single-finger rotate is
+ *   stable. Zoom is exposed via the HUD's distance prop instead.
  */
-export function ChaliceScene({ config }: ChaliceSceneProps) {
+export function ChaliceScene({ cameraDistance = 7.5 }: ChaliceSceneProps) {
+  const config = useGameStore((s) => s.config);
+  const marbleBodies = useGameStore((s) => s.marbleBodies);
   // Pedestal sits on the floor; chalice rests on top of pedestal.
+  // MUST match CHALICE_BOTTOM_Y_OFFSET in store.ts.
   const pedestalHeight = 0.6;
-  const chaliceY = pedestalHeight + 0.08; // sit on top disc
+  const chaliceY = pedestalHeight + 0.08; // == 0.68
 
   return (
     <Canvas
       shadows
       gl={{ antialias: true }}
       camera={{
-        position: [4.5, 4, 6],
+        position: [cameraDistance * 0.55, cameraDistance * 0.5, cameraDistance * 0.75],
         fov: 35,
         near: 0.1,
         far: 100,
@@ -57,11 +69,14 @@ export function ChaliceScene({ config }: ChaliceSceneProps) {
         height={config.height}
       />
 
-      {/* Rotatable camera */}
+      {/* Live marbles driven by cannon-es */}
+      <PhysicsDriver />
+      <MarbleSwarm bodies={marbleBodies} />
+
+      {/* Rotatable camera. Touch-zoom disabled — see component comment. */}
       <OrbitControls
         enablePan={false}
-        minDistance={3}
-        maxDistance={15}
+        enableZoom={false}
         minPolarAngle={Math.PI / 8}      // can't look from straight down
         maxPolarAngle={Math.PI / 2.1}    // can't look from below floor
         target={[0, chaliceY + config.height / 2, 0]}

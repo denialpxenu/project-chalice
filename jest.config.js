@@ -6,7 +6,6 @@ module.exports = {
   ],
   testPathIgnorePatterns: ['/node_modules/', '/.expo/', '/android/', '/ios/'],
   moduleFileExtensions: ['ts', 'tsx', 'js', 'jsx', 'json'],
-  setupFilesAfterEach: [],
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/src/$1',
   },

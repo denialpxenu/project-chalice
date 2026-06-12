@@ -1,71 +1,137 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { StyleSheet, View, Text, TouchableOpacity } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { ChaliceScene } from '@/render/ChaliceScene';
-import { getLevelConfig } from '@/game/leveling';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ChaliceScene } from '../src/render/ChaliceScene';
+import { useGameStore, selectIsFull } from '../src/state/store';
 
 // Version line for OTA verification — shown in HUD.
-const OTA_TAG = 'v0.1.0+ota0';
+const OTA_TAG = 'v0.1.0+ota3';
+
+const MIN_DISTANCE = 3;
+const MAX_DISTANCE = 15;
+const ZOOM_STEP = 1.2;
 
 export default function GameScreen() {
-  const [level, setLevel] = useState(1);
-  const config = getLevelConfig(level);
+  const [cameraDistance, setCameraDistance] = useState(7.5);
+  const insets = useSafeAreaInsets();
+
+  const level = useGameStore((s) => s.level);
+  const config = useGameStore((s) => s.config);
+  const inCount = useGameStore((s) => s.inCount);
+  const totalSpawned = useGameStore((s) => s.totalSpawned);
+  const initLevel = useGameStore((s) => s.initLevel);
+  const spawnMarble = useGameStore((s) => s.spawnMarble);
+  const isFull = useGameStore(selectIsFull);
+
+  // Auto-advance when full
+  useEffect(() => {
+    if (isFull) {
+      const t = setTimeout(() => initLevel(level + 1), 1200);
+      return () => clearTimeout(t);
+    }
+  }, [isFull, level, initLevel]);
 
   return (
     <View style={styles.root}>
-      <ChaliceScene config={config} />
-      <SafeAreaView style={styles.hud} pointerEvents="box-none">
-        <View style={styles.topRow} pointerEvents="box-none">
-          <Text style={styles.title}>Chalice</Text>
-          <Text style={styles.version}>{OTA_TAG}</Text>
+      <ChaliceScene cameraDistance={cameraDistance} />
+
+      {/* Top status row */}
+      <View
+        style={[styles.topRow, { top: insets.top + 8 }]}
+        pointerEvents="box-none"
+      >
+        <Text style={styles.title}>Chalice</Text>
+        <Text style={styles.version}>{OTA_TAG}</Text>
+      </View>
+
+      {/* Right-edge zoom rail */}
+      <View style={styles.zoomRail} pointerEvents="box-none">
+        <View pointerEvents="auto" style={{ gap: 8 }}>
+          <TouchableOpacity
+            style={styles.iconBtn}
+            onPress={() => setCameraDistance((d) => Math.max(MIN_DISTANCE, d / ZOOM_STEP))}
+          >
+            <Text style={styles.iconBtnText}>+</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.iconBtn}
+            onPress={() => setCameraDistance((d) => Math.min(MAX_DISTANCE, d * ZOOM_STEP))}
+          >
+            <Text style={styles.iconBtnText}>−</Text>
+          </TouchableOpacity>
         </View>
-        <View style={styles.bottomRow} pointerEvents="box-none">
-          <View style={styles.levelPill}>
-            <Text style={styles.levelLabel}>LEVEL</Text>
-            <Text style={styles.levelValue}>{config.level}</Text>
-            <Text style={styles.levelTarget}>· need {config.requiredCount}</Text>
-          </View>
-          <View style={{ flexDirection: 'row', gap: 8 }} pointerEvents="auto">
-            <TouchableOpacity
-              style={styles.btn}
-              onPress={() => setLevel((l) => Math.max(1, l - 1))}
-            >
-              <Text style={styles.btnText}>−</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.btn}
-              onPress={() => setLevel((l) => l + 1)}
-            >
-              <Text style={styles.btnText}>+</Text>
-            </TouchableOpacity>
-          </View>
+      </View>
+
+      {/* "FULL!" banner */}
+      {isFull && (
+        <View style={styles.fullBanner} pointerEvents="none">
+          <Text style={styles.fullBannerText}>CHALICE FULL · NEXT</Text>
         </View>
-      </SafeAreaView>
+      )}
+
+      {/* Bottom control bar */}
+      <View
+        style={[styles.bottomRow, { bottom: insets.bottom + 16 }]}
+        pointerEvents="box-none"
+      >
+        <View pointerEvents="auto" style={styles.levelPill}>
+          <Text style={styles.levelLabel}>LEVEL</Text>
+          <Text style={styles.levelValue}>{level}</Text>
+          <Text style={styles.levelTarget}>· {inCount}/{config.requiredCount}</Text>
+        </View>
+
+        <View pointerEvents="auto">
+          <TouchableOpacity
+            style={styles.spawnBtn}
+            onPress={spawnMarble}
+            activeOpacity={0.7}
+            accessibilityLabel="Drop marble"
+          >
+            <Text style={styles.spawnBtnText}>DROP</Text>
+            <Text style={styles.spawnSubLabel}>{totalSpawned} sent</Text>
+          </TouchableOpacity>
+        </View>
+
+        <View pointerEvents="auto" style={{ flexDirection: 'row', gap: 8 }}>
+          <TouchableOpacity
+            style={styles.smallBtn}
+            onPress={() => initLevel(Math.max(1, level - 1))}
+          >
+            <Text style={styles.smallBtnText}>−</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.smallBtn}
+            onPress={() => initLevel(level + 1)}
+          >
+            <Text style={styles.smallBtnText}>+</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#0B1220' },
-  hud: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 24,
-  },
   topRow: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
   title: { color: '#F8FAFC', fontSize: 18, fontWeight: '900', letterSpacing: 2 },
   version: { color: '#64748B', fontSize: 11, fontVariant: ['tabular-nums'] },
+  zoomRail: {
+    position: 'absolute',
+    right: 16,
+    top: '40%',
+  },
   bottomRow: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-end',
@@ -80,16 +146,57 @@ const styles = StyleSheet.create({
   },
   levelLabel: { color: '#94A3B8', fontSize: 10, fontWeight: '800', marginRight: 6, letterSpacing: 1 },
   levelValue: { color: '#F8FAFC', fontSize: 20, fontWeight: '900', marginRight: 6 },
-  levelTarget: { color: '#64748B', fontSize: 12 },
-  btn: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
+  levelTarget: { color: '#64748B', fontSize: 12, fontVariant: ['tabular-nums'] },
+  spawnBtn: {
+    backgroundColor: '#22D3EE',
+    borderRadius: 999,
+    paddingHorizontal: 32,
+    paddingVertical: 14,
+    shadowColor: '#22D3EE',
+    shadowOpacity: 0.5,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 8,
+    alignItems: 'center',
+  },
+  spawnBtnText: { color: '#0B1220', fontSize: 16, fontWeight: '900', letterSpacing: 3 },
+  spawnSubLabel: { color: '#0B1220', fontSize: 9, fontWeight: '700', marginTop: 2, opacity: 0.6 },
+  smallBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
     backgroundColor: 'rgba(34,211,238,0.18)',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: '#22D3EE',
   },
-  btnText: { color: '#22D3EE', fontSize: 24, fontWeight: '900' },
+  smallBtnText: { color: '#22D3EE', fontSize: 20, fontWeight: '900' },
+  iconBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: 'rgba(15,23,42,0.85)',
+    borderWidth: 1,
+    borderColor: 'rgba(148,163,184,0.4)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconBtnText: { color: '#F8FAFC', fontSize: 22, fontWeight: '900' },
+  fullBanner: {
+    position: 'absolute',
+    top: '40%',
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+  },
+  fullBannerText: {
+    color: '#FBBF24',
+    fontSize: 28,
+    fontWeight: '900',
+    letterSpacing: 4,
+    textShadowColor: '#0B1220',
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 8,
+  },
 });

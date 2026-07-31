@@ -6,7 +6,7 @@ import { Splash } from '../src/components/Splash';
 import { useGameStore, selectIsFull, selectFill } from '../src/state/store';
 
 // Version line for OTA verification — shown in HUD.
-const OTA_TAG = 'v0.6.0+framing';
+const OTA_TAG = 'v0.6.1+fitboth';
 
 // Zoom is a MULTIPLIER on the auto-fit distance, not an absolute distance, so
 // framing stays correct as the vessel grows each level.

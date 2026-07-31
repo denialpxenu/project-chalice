@@ -1,5 +1,6 @@
 import React from 'react';
-import { Canvas } from '@react-three/fiber/native';
+import { Canvas, useThree } from '@react-three/fiber/native';
+import * as THREE from 'three';
 import { OrbitControls, Sky } from '@react-three/drei/native';
 import { Chalice } from './Chalice';
 import { Pedestal } from './Pedestal';
@@ -31,13 +32,61 @@ type ChaliceSceneProps = {
 const CAMERA_FOV = 38;
 
 /**
- * Fraction of frame height the subject (pedestal + vessel) should occupy.
- * 0.55 leaves sky above and sand below, so the desert setting reads.
+ * Fraction of frame the subject should occupy.
+ * Height is the looser constraint; width must stay tighter because a portrait
+ * phone's HORIZONTAL fov is far narrower than its vertical one.
  */
-const FRAME_FILL = 0.55;
+const FRAME_FILL_HEIGHT = 0.62;
+const FRAME_FILL_WIDTH = 0.78;
 
 /** Never get closer than this, or the vessel clips the near plane on level 1. */
 const MIN_FIT_DISTANCE = 3.4;
+
+/**
+ * Auto-fit camera distance.
+ *
+ * Fits the subject on BOTH axes and takes the larger distance. Fitting only the
+ * vertical FOV (the first attempt) cropped the vessel badly in portrait: at
+ * level 5 height wanted 5.3 units but width needed 9.6, because a 38 degree
+ * vertical FOV at a 0.48 aspect ratio is only ~19 degrees horizontally.
+ *
+ * Runs inside the Canvas so it can read the real viewport aspect rather than
+ * assuming one.
+ */
+function AutoFitCamera({ zoom, subjectHeight, subjectWidth, lookAtY }: {
+  zoom: number;
+  subjectHeight: number;
+  subjectWidth: number;
+  lookAtY: number;
+}) {
+  const camera = useThree((s) => s.camera as THREE.PerspectiveCamera);
+  const size = useThree((s) => s.size);
+
+  React.useEffect(() => {
+    const aspect = size.width / size.height;
+    const vFov = (CAMERA_FOV * Math.PI) / 180;
+    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
+
+    const distForHeight = subjectHeight / FRAME_FILL_HEIGHT / (2 * Math.tan(vFov / 2));
+    const distForWidth = subjectWidth / FRAME_FILL_WIDTH / (2 * Math.tan(hFov / 2));
+    const distance =
+      Math.max(MIN_FIT_DISTANCE, distForHeight, distForWidth) * zoom;
+
+    // Preserve the viewing angle: elevated and off-axis so the player can see
+    // INTO the vessel and read the fill level, with the pedestal still in frame.
+    const dir = new THREE.Vector3(0.58, 0.46, 0.67).normalize();
+    camera.position.set(
+      dir.x * distance,
+      lookAtY + dir.y * distance,
+      dir.z * distance
+    );
+    camera.aspect = aspect;
+    camera.lookAt(0, lookAtY, 0);
+    camera.updateProjectionMatrix();
+  }, [camera, size.width, size.height, zoom, subjectHeight, subjectWidth, lookAtY]);
+
+  return null;
+}
 
 /**
  * Root 3D scene — a glass vessel on a marble pedestal, standing in open desert
@@ -81,10 +130,8 @@ export function ChaliceScene({ zoom = 1 }: ChaliceSceneProps) {
    * pedestal filling the lower half of the screen and hid the desert entirely.
    */
   const subjectHeight = chaliceY + config.height;
-  const fovRad = (CAMERA_FOV * Math.PI) / 180;
-  // Distance needed to fit `subjectHeight / FRAME_FILL` in view vertically.
-  const fitDistance = subjectHeight / FRAME_FILL / (2 * Math.tan(fovRad / 2));
-  const distance = Math.max(MIN_FIT_DISTANCE, fitDistance) * zoom;
+  // Widest thing that must stay in frame: the pedestal (0.95) or the vessel rim.
+  const subjectWidth = 2 * Math.max(0.95, volume.rimRadius);
 
   // Aim at the vessel's mid-body, biased slightly low so the pedestal and its
   // shadow on the sand stay in frame — that is what sells "standing in a desert".
@@ -114,9 +161,8 @@ export function ChaliceScene({ zoom = 1 }: ChaliceSceneProps) {
         }
       }}
       camera={{
-        // Slightly above the rim looking gently down, so the player can see INTO
-        // the vessel and read the fill level at a glance.
-        position: [distance * 0.62, lookAtY + distance * 0.42, distance * 0.78],
+        // Placeholder; AutoFitCamera sets the real position from the live aspect.
+        position: [4, 4, 6],
         fov: CAMERA_FOV,
         near: 0.1,
         far: 200,
@@ -125,6 +171,13 @@ export function ChaliceScene({ zoom = 1 }: ChaliceSceneProps) {
     >
       {/* Atmospheric haze — colour MUST match the horizon so the floor edge
           disappears into the sky rather than cutting a hard line. */}
+      <AutoFitCamera
+        zoom={zoom}
+        subjectHeight={subjectHeight}
+        subjectWidth={subjectWidth}
+        lookAtY={lookAtY}
+      />
+
       <fog attach="fog" args={[HORIZON_HAZE, FOG_NEAR, FOG_FAR]} />
 
       {/* Clear-day sky dome */}

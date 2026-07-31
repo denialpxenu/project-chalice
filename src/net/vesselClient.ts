@@ -1,0 +1,161 @@
+import 'react-native-url-polyfill/auto';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import Constants from 'expo-constants';
+import type { RemoteVessel } from './sync';
+
+/**
+ * Supabase client + shared-vessel RPC wrappers.
+ *
+ * RUNTIME NOTES (React Native, not a browser)
+ * -------------------------------------------
+ * - `react-native-url-polyfill/auto` MUST be imported before supabase-js.
+ *   supabase-js uses the WHATWG URL API, which RN's Hermes engine does not
+ *   fully implement; without the polyfill realtime URL construction throws.
+ * - Auth persistence needs AsyncStorage explicitly — the default is
+ *   localStorage, which does not exist in RN.
+ * - `detectSessionInUrl: false` — that is an OAuth-redirect browser concern and
+ *   throws on RN where there is no window.location.
+ *
+ * CREDENTIALS
+ * -----------
+ * Read from EXPO_PUBLIC_* env (inlined by Metro at build time) with a fallback
+ * to expo-constants `extra`, so EAS Build can inject them without a .env file.
+ * The anon key is designed to be public; all writes are gated behind
+ * SECURITY DEFINER RPCs and RLS (see supabase/migrations/0001_shared_vessel.sql),
+ * so a client cannot forge a fill count.
+ */
+
+const extra = (Constants.expoConfig?.extra ?? {}) as Record<string, string | undefined>;
+
+const SUPABASE_URL =
+  process.env.EXPO_PUBLIC_SUPABASE_URL ?? extra.supabaseUrl ?? '';
+const SUPABASE_ANON_KEY =
+  process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? extra.supabaseAnonKey ?? '';
+
+/** True when credentials are present. When false the game runs solo/offline. */
+export const isMultiplayerConfigured = (): boolean =>
+  SUPABASE_URL.length > 0 && SUPABASE_ANON_KEY.length > 0;
+
+let client: SupabaseClient | null = null;
+
+export const getSupabase = (): SupabaseClient | null => {
+  if (!isMultiplayerConfigured()) return null;
+  if (client) return client;
+  client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: {
+      storage: AsyncStorage,
+      autoRefreshToken: true,
+      persistSession: true,
+      detectSessionInUrl: false,
+    },
+    realtime: { params: { eventsPerSecond: 5 } },
+  });
+  return client;
+};
+
+/**
+ * Sign in anonymously so contributions can be attributed.
+ *
+ * Requires "Allow anonymous sign-ins" to be enabled in the Supabase dashboard
+ * (Authentication -> Providers -> Anonymous). If it is disabled this resolves to
+ * null and the game still works — contributions are simply recorded with a NULL
+ * user_id, because contributions.user_id is nullable by design.
+ */
+export const ensureAnonSession = async (): Promise<string | null> => {
+  const sb = getSupabase();
+  if (!sb) return null;
+  try {
+    const { data } = await sb.auth.getSession();
+    if (data.session?.user?.id) return data.session.user.id;
+    const { data: signed, error } = await sb.auth.signInAnonymously();
+    if (error) {
+      console.warn('[net] anonymous sign-in unavailable:', error.message);
+      return null;
+    }
+    return signed.user?.id ?? null;
+  } catch (e) {
+    console.warn('[net] auth error:', e);
+    return null;
+  }
+};
+
+/** Row shape returned by the vessels table / realtime payloads. */
+type VesselRow = {
+  level: number;
+  marble_count: number;
+  required_count: number;
+};
+
+const toRemote = (row: VesselRow): RemoteVessel => ({
+  level: row.level,
+  marbleCount: row.marble_count,
+  requiredCount: row.required_count,
+});
+
+/** Fetch the active generation, creating it server-side if needed. */
+export const fetchCurrentVessel = async (): Promise<RemoteVessel | null> => {
+  const sb = getSupabase();
+  if (!sb) return null;
+  const { data, error } = await sb.rpc('current_vessel');
+  if (error) {
+    console.warn('[net] current_vessel failed:', error.message);
+    return null;
+  }
+  // The RPC returns a composite type; supabase-js may hand back an object or a
+  // single-element array depending on the row-type shape.
+  const row = (Array.isArray(data) ? data[0] : data) as VesselRow | null;
+  return row ? toRemote(row) : null;
+};
+
+export type ContributeResult = RemoteVessel & { completed: boolean };
+
+/**
+ * Contribute marbles to the shared vessel.
+ * Atomic server-side; safe under concurrent contributions from many players.
+ */
+export const contributeMarble = async (
+  amount = 1,
+): Promise<ContributeResult | null> => {
+  const sb = getSupabase();
+  if (!sb) return null;
+  const { data, error } = await sb.rpc('contribute_marble', { p_amount: amount });
+  if (error) {
+    console.warn('[net] contribute_marble failed:', error.message);
+    return null;
+  }
+  const row = (Array.isArray(data) ? data[0] : data) as
+    | (VesselRow & { completed: boolean })
+    | null;
+  if (!row) return null;
+  return { ...toRemote(row), completed: row.completed };
+};
+
+/**
+ * Subscribe to live vessel updates.
+ * Returns an unsubscribe function; safe to call when multiplayer is unconfigured.
+ */
+export const subscribeVessel = (
+  onChange: (v: RemoteVessel) => void,
+): (() => void) => {
+  const sb = getSupabase();
+  if (!sb) return () => {};
+
+  const channel = sb
+    .channel('vessels-live')
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'vessels' },
+      (payload) => {
+        const row = payload.new as VesselRow | undefined;
+        // DELETEs and completion-only updates carry no usable count.
+        if (!row || typeof row.marble_count !== 'number') return;
+        onChange(toRemote(row));
+      },
+    )
+    .subscribe();
+
+  return () => {
+    void sb.removeChannel(channel);
+  };
+};

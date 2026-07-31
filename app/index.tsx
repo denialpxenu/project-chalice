@@ -3,10 +3,10 @@ import { StyleSheet, View, Text, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChaliceScene } from '../src/render/ChaliceScene';
 import { Splash } from '../src/components/Splash';
-import { useGameStore, selectIsFull } from '../src/state/store';
+import { useGameStore, selectIsFull, selectFill } from '../src/state/store';
 
 // Version line for OTA verification — shown in HUD.
-const OTA_TAG = 'v0.4.0+gen1';
+const OTA_TAG = 'v0.5.0+mp1';
 
 const MIN_DISTANCE = 2;
 const MAX_DISTANCE = 12;
@@ -19,11 +19,39 @@ export default function GameScreen() {
 
   const level = useGameStore((s) => s.level);
   const config = useGameStore((s) => s.config);
-  const inCount = useGameStore((s) => s.inCount);
   const totalSpawned = useGameStore((s) => s.totalSpawned);
   const initLevel = useGameStore((s) => s.initLevel);
-  const spawnMarble = useGameStore((s) => s.spawnMarble);
+  const dropMarble = useGameStore((s) => s.dropMarble);
+  const connect = useGameStore((s) => s.connect);
+  const reconcile = useGameStore((s) => s.reconcile);
   const isFull = useGameStore(selectIsFull);
+  const fill = useGameStore(selectFill);
+
+  // Connect to the shared vessel once the player enters the game.
+  useEffect(() => {
+    if (!gameStarted) return;
+    let teardown: (() => void) | undefined;
+    let cancelled = false;
+    void connect().then((unsub) => {
+      if (cancelled) {
+        unsub();
+        return;
+      }
+      teardown = unsub;
+    });
+    return () => {
+      cancelled = true;
+      teardown?.();
+    };
+  }, [gameStarted, connect]);
+
+  // Converge local bodies toward the authoritative count. Interval rather than
+  // per-frame: reconcile() is capped per call and spawning is the expensive part.
+  useEffect(() => {
+    if (!gameStarted) return;
+    const id = setInterval(() => reconcile(), 250);
+    return () => clearInterval(id);
+  }, [gameStarted, reconcile]);
 
   // Auto-advance when full
   useEffect(() => {
@@ -84,18 +112,18 @@ export default function GameScreen() {
         <View pointerEvents="auto" style={styles.levelPill}>
           <Text style={styles.levelLabel}>LEVEL</Text>
           <Text style={styles.levelValue}>{level}</Text>
-          <Text style={styles.levelTarget}>· {inCount}/{config.requiredCount}</Text>
+          <Text style={styles.levelTarget}>· {fill.current}/{fill.required}</Text>
         </View>
 
         <View pointerEvents="auto">
           <TouchableOpacity
             style={styles.spawnBtn}
-            onPress={spawnMarble}
+            onPress={() => { void dropMarble(); }}
             activeOpacity={0.7}
             accessibilityLabel="Drop marble"
           >
             <Text style={styles.spawnBtnText}>DROP</Text>
-            <Text style={styles.spawnSubLabel}>{totalSpawned} sent</Text>
+            <Text style={styles.spawnSubLabel}>{fill.online ? 'shared vessel' : `${totalSpawned} sent`}</Text>
           </TouchableOpacity>
         </View>
 

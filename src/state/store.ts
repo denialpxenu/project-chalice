@@ -8,6 +8,19 @@ import {
   createMarbleBody,
   createWorld,
 } from '../physics/world';
+import {
+  mergeRemoteCount,
+  reconcileLocalSpawns,
+  type RemoteVessel,
+  type VesselSnapshot,
+} from '../net/sync';
+import {
+  contributeMarble,
+  ensureAnonSession,
+  fetchCurrentVessel,
+  isMultiplayerConfigured,
+  subscribeVessel,
+} from '../net/vesselClient';
 
 /**
  * Game store.
@@ -60,11 +73,29 @@ type GameState = {
   inCount: number;
   totalSpawned: number;
 
+  /**
+   * Shared-vessel state. `remote` is the server-authoritative snapshot; the
+   * physics scene is a local *representation* of it, not the source of truth.
+   * Null until the first successful fetch (or forever, when offline/solo).
+   */
+  remote: VesselSnapshot | null;
+  /** True once we have talked to the server at least once. */
+  online: boolean;
+
   // Actions
   initLevel: (level: number) => void;
   spawnMarble: () => void;
   step: (dt: number) => void;
   reset: () => void;
+
+  /** Connect to the shared vessel and begin syncing. Returns a teardown fn. */
+  connect: () => Promise<() => void>;
+  /** Apply a remote snapshot (from fetch, RPC reply, or realtime event). */
+  applyRemote: (remote: RemoteVessel) => void;
+  /** Drop a marble: optimistic local spawn + authoritative server increment. */
+  dropMarble: () => Promise<void>;
+  /** Spawn local bodies to catch up to the authoritative count. */
+  reconcile: () => void;
 };
 
 const initialLevel = 1;
@@ -92,6 +123,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   marbleBodies: [],
   inCount: 0,
   totalSpawned: 0,
+  remote: null,
+  online: false,
 
   initLevel: (level: number) => {
     const fresh = setupLevel(level);
@@ -140,6 +173,76 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   reset: () => get().initLevel(get().level),
+
+  applyRemote: (incoming: RemoteVessel) => {
+    const prev = get().remote;
+    const base: VesselSnapshot = prev ?? {
+      level: incoming.level,
+      marbleCount: -1, // sentinel: forces the first payload to be accepted
+      requiredCount: incoming.requiredCount,
+      completed: false,
+    };
+    const merged = mergeRemoteCount(base, incoming);
+
+    // A level change rebuilds the physics world and clears local bodies.
+    if (merged.level !== get().level) {
+      get().initLevel(merged.level);
+    }
+    set({ remote: merged, online: true });
+  },
+
+  connect: async () => {
+    if (!isMultiplayerConfigured()) {
+      // Solo/offline mode. The vessel is still playable; it just is not shared.
+      set({ online: false });
+      return () => {};
+    }
+    await ensureAnonSession();
+    const current = await fetchCurrentVessel();
+    if (current) {
+      get().applyRemote(current);
+    }
+    const unsub = subscribeVessel((v) => get().applyRemote(v));
+    return unsub;
+  },
+
+  dropMarble: async () => {
+    // Optimistic: spawn immediately so the tap feels instant. The server count
+    // is authoritative and reconcile() converges any divergence.
+    get().spawnMarble();
+
+    if (!isMultiplayerConfigured()) return;
+    const result = await contributeMarble(1);
+    if (result) {
+      get().applyRemote(result);
+    }
+  },
+
+  reconcile: () => {
+    const { remote, marbleBodies } = get();
+    if (!remote) return;
+    const toSpawn = reconcileLocalSpawns(remote.marbleCount, marbleBodies.length);
+    for (let i = 0; i < toSpawn; i++) {
+      get().spawnMarble();
+    }
+  },
 }));
 
-export const selectIsFull = (s: GameState) => isVesselFull(s.inCount, s.config.requiredCount);
+/**
+ * Level completion.
+ *
+ * When online the SERVER decides: local physics settling is cosmetic and the
+ * whole point of the design is that the target exceeds what one device produces.
+ * Falling back to the local in-vessel count keeps solo/offline play working.
+ */
+export const selectIsFull = (s: GameState) =>
+  s.remote
+    ? s.remote.completed
+    : isVesselFull(s.inCount, s.config.requiredCount);
+
+/** Fill numbers for the HUD — server-authoritative when available. */
+export const selectFill = (s: GameState) => ({
+  current: s.remote ? s.remote.marbleCount : s.inCount,
+  required: s.remote ? s.remote.requiredCount : s.config.requiredCount,
+  online: s.online,
+});

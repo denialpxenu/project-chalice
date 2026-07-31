@@ -1,18 +1,108 @@
 /**
- * Procedural level scaling.
+ * Procedural level scaling — "Marbles Generations".
  *
  * Each level has:
- *   radius        — chalice opening radius in world units
- *   height        — chalice interior height in world units
+ *   radius        — vessel (chalice) opening radius in world units
+ *   height        — vessel interior height in world units
  *   requiredCount — marbles needed to fill (advance trigger)
  *
- * Growth curve goals:
- *   - Level 1 is tiny, friendly (~20 marbles)
- *   - Mid game (level 10) is meaningful (~100-180)
- *   - Late game (level 100) is genuinely cooperative (~3000-5000)
- *   - Smooth — no jumps. Geometric scaling on count, gentler scaling on size.
- *   - Pure deterministic function — same input → same output, no randomness.
+ * ============================================================================
+ * THE TWO-PHASE GROWTH CURVE
+ * ============================================================================
+ *
+ * The design goal is a game that starts as a solo toy and becomes a
+ * *generational* cooperative project. That requires an explicit inflection,
+ * not a single smooth exponent. So the curve is piecewise around
+ * INFLECTION_LEVEL = 6:
+ *
+ *   PHASE 1  (level 1..6)  — "the personal vessel"
+ *     vessel scale  = level ^ 0.18                (gentle, ~3-8% per level)
+ *     requiredCount = 20 * level ^ 1.15           (gentle)
+ *     marbleRadius  = 0.18 (constant)
+ *
+ *   PHASE 2  (level 7+)    — "the communal vessel"
+ *     vessel scale  = 6 ^ 0.18 * (level/6) ^ 0.75  (steep)
+ *     requiredCount = 20 * 6 ^ 1.15 * (level/6) ^ 2.7   (very steep)
+ *     marbleRadius  = 0.18 * (6/level) ^ 0.12      (marbles shrink)
+ *
+ * Both exponents jump at the seam, and the piecewise pieces are joined at
+ * level 6 so the function is continuous (no discontinuous "pop" in vessel
+ * size between level 6 and 7 beyond the intended acceleration).
+ *
+ * BOTH levers are pulled after level 6: the vessel grows much faster AND each
+ * marble gets proportionally smaller. The product is that a single marble's
+ * share of the vessel volume (marbleVolume / vesselVolume) collapses *faster*
+ * after level 6 than before it — one tap visibly matters less, which is the
+ * mechanical statement of "you need other people".
+ *
+ * ============================================================================
+ * SOLO-INFEASIBILITY MATH
+ * ============================================================================
+ *
+ * Measured realistic sustained tap rate on a phone: ~1.5 taps/second
+ * (a comfortable rhythm; burst rates of 4-5/s are not sustainable and cause
+ * dropped touches under the physics load).
+ *
+ *   SOLO_SITTING_CAP  = 180 marbles  = 1.5 taps/s x 120 s  (a 2-minute sitting)
+ *   SOLO_MARATHON_CAP = 540 marbles  = 1.5 taps/s x 360 s  (a 6-minute grind,
+ *                                      about the ceiling of tolerable solo play)
+ *
+ * Curve against those caps:
+ *
+ *   level |  requiredCount | solo verdict
+ *   ------+----------------+-----------------------------------------------
+ *      1  |             20 | ~13 s. trivial. onboarding.
+ *      2  |             44 | ~30 s.
+ *      3  |             71 | ~47 s.
+ *      4  |             98 | ~65 s.
+ *      5  |            127 | ~85 s.
+ *      6  |            157 | ~105 s. the last level a solo player can finish
+ *         |                | inside one sitting. THE WALL IS HERE.
+ *   ------+----------------+-----------------------------------------------
+ *      7  |            238 | 159 s — past SOLO_SITTING_CAP. solo-infeasible
+ *         |                | in one sitting.
+ *      8  |            341 | 227 s
+ *      9  |            469 | 313 s
+ *     10  |            624 | 416 s — past SOLO_MARATHON_CAP. no realistic
+ *         |                | solo session finishes this.
+ *     20  |          4,052 | 45 min of unbroken solo tapping. absurd.
+ *                          | (> 5x SOLO_MARATHON_CAP by a wide margin)
+ *     50  |         48,097 | ~9 h solo. clearly a group effort.
+ *    100  |        312,533 | ~58 h solo. generational.
+ *
+ * The intended solution from level 7 onward is other players contributing
+ * marbles into the same vessel. The curve is deliberately tuned so that
+ * "recruit someone" always beats "tap harder".
+ *
+ * Pure deterministic function — same input, same output, no randomness.
+ * Geometry is emitted through round2() for clean physics numbers.
  */
+
+/** The level after which growth accelerates. Levels 1..6 are the gentle phase. */
+export const INFLECTION_LEVEL = 6;
+
+/** Marbles a solo player can realistically place in one 2-minute sitting (1.5 taps/s). */
+export const SOLO_SITTING_CAP = 180;
+
+/** Marbles a solo player can place in a 6-minute grind — the practical solo ceiling. */
+export const SOLO_MARATHON_CAP = 540;
+
+// --- Phase 1 (gentle) tuning -------------------------------------------------
+const BASE_RADIUS = 0.7;   // level-1 rim radius — opens ~4 marbles across
+const BASE_HEIGHT = 1.0;   // level-1 interior height
+const BASE_COUNT = 20;     // level-1 fill target
+const VESSEL_EXP_SLOW = 0.18;
+const COUNT_EXP_SLOW = 1.15;
+
+// --- Phase 2 (accelerated) tuning -------------------------------------------
+const VESSEL_EXP_FAST = 0.75;
+const COUNT_EXP_FAST = 2.7;
+
+// --- Marble shrink lever (phase 2 only) -------------------------------------
+/** Baseline marble radius; must stay in sync with MARBLE_RADIUS in physics/world.ts. */
+export const BASE_MARBLE_RADIUS = 0.18;
+const MARBLE_SHRINK_EXP = 0.12;
+
 export type LevelConfig = {
   level: number;
   radius: number;
@@ -20,36 +110,61 @@ export type LevelConfig = {
   requiredCount: number;
 };
 
-/**
- * Returns the chalice geometry + fill target for a given level.
- * level is 1-indexed. level <= 0 throws.
- */
-export const getLevelConfig = (level: number): LevelConfig => {
+const assertLevel = (level: number): void => {
   if (!Number.isInteger(level) || level < 1) {
     throw new Error(`level must be a positive integer, got ${level}`);
   }
-  // Smooth geometric growth, level-1-rooted so level=1 sits on the base values.
-  // baseRadius=1.2 → opening just over a marble across; baseHeight=1.6 → modest cup
-  const baseRadius = 1.2;
-  const baseHeight = 1.6;
-  const baseCount = 20;
-
-  // Radius grows slowly (small ^0.35), height matches radius growth,
-  // count grows faster so high levels become collective endeavours.
-  const growthExp = 0.35;
-  const scale = Math.pow(level, growthExp);
-
-  // Required count grows ~level^1.35 so 1→20, 10→~450, 100→~10000
-  // Tuned to land mid-game (10) under 500 and keep cooperative scaling at 100+.
-  const countExp = 1.3;
-  const requiredCount = Math.round(baseCount * Math.pow(level, countExp));
-
-  return {
-    level,
-    radius: round2(baseRadius * scale),
-    height: round2(baseHeight * scale),
-    requiredCount,
-  };
 };
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
+const round4 = (n: number): number => Math.round(n * 10000) / 10000;
+
+/**
+ * Piecewise vessel scale factor. Continuous at INFLECTION_LEVEL, with a much
+ * steeper exponent above it.
+ */
+const vesselScale = (level: number): number => {
+  if (level <= INFLECTION_LEVEL) {
+    return Math.pow(level, VESSEL_EXP_SLOW);
+  }
+  const seam = Math.pow(INFLECTION_LEVEL, VESSEL_EXP_SLOW);
+  return seam * Math.pow(level / INFLECTION_LEVEL, VESSEL_EXP_FAST);
+};
+
+/** Piecewise fill target. See the SOLO-INFEASIBILITY table above. */
+const fillTarget = (level: number): number => {
+  if (level <= INFLECTION_LEVEL) {
+    return BASE_COUNT * Math.pow(level, COUNT_EXP_SLOW);
+  }
+  const seam = BASE_COUNT * Math.pow(INFLECTION_LEVEL, COUNT_EXP_SLOW);
+  return seam * Math.pow(level / INFLECTION_LEVEL, COUNT_EXP_FAST);
+};
+
+/**
+ * Marble radius for a level.
+ *
+ * Constant through the gentle phase so early play feels tactile and chunky.
+ * From level 7 it decays as (INFLECTION_LEVEL / level) ^ 0.12, which — combined
+ * with the accelerated vessel growth — makes each individual marble's share of
+ * the vessel shrink faster after level 6 than before it.
+ */
+export const getMarbleRadius = (level: number): number => {
+  assertLevel(level);
+  if (level <= INFLECTION_LEVEL) return BASE_MARBLE_RADIUS;
+  return round4(BASE_MARBLE_RADIUS * Math.pow(INFLECTION_LEVEL / level, MARBLE_SHRINK_EXP));
+};
+
+/**
+ * Returns the vessel geometry + fill target for a given level.
+ * level is 1-indexed. level < 1 or non-integer throws.
+ */
+export const getLevelConfig = (level: number): LevelConfig => {
+  assertLevel(level);
+  const scale = vesselScale(level);
+  return {
+    level,
+    radius: round2(BASE_RADIUS * scale),
+    height: round2(BASE_HEIGHT * scale),
+    requiredCount: Math.round(fillTarget(level)),
+  };
+};

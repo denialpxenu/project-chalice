@@ -2,7 +2,7 @@ import React, { useRef, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber/native';
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
-import { MARBLE_RADIUS } from '../physics/world';
+import { useGameStore } from '../state/store';
 
 type MarbleSwarmProps = {
   bodies: CANNON.Body[];
@@ -20,6 +20,10 @@ const MARBLE_COLORS = ['#22D3EE', '#A78BFA', '#FB7185', '#FBBF24', '#34D399'];
  */
 export function MarbleSwarm({ bodies }: MarbleSwarmProps) {
   const meshRef = useRef<THREE.InstancedMesh>(null);
+  // Per-level radius — marbles shrink after the inflection level so each one is
+  // a proportionally smaller share of the vessel. Keying the geometry on it
+  // forces a rebuild when the level changes.
+  const marbleRadius = useGameStore((s) => s.marbleRadius);
   const dummy = useMemo(() => new THREE.Object3D(), []);
   // Allocate a big upper bound; we'll only set the first `bodies.length` slots.
   const CAPACITY = 2000;
@@ -59,7 +63,7 @@ export function MarbleSwarm({ bodies }: MarbleSwarmProps) {
       receiveShadow
       frustumCulled={false}
     >
-      <sphereGeometry args={[MARBLE_RADIUS, 14, 14]}>
+      <sphereGeometry key={marbleRadius} args={[marbleRadius, 14, 14]}>
         <instancedBufferAttribute attach="attributes-color" args={[colorAttr.array, 3]} />
       </sphereGeometry>
       <meshStandardMaterial

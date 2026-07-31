@@ -2,9 +2,9 @@ import { countInChalice, isVesselFull, radiusAt, ChaliceVolume } from './fill';
 
 const vol: ChaliceVolume = {
   bottomY: 0.68,        // top of pedestal
-  height: 1.6,          // level-1 chalice height
-  bottomRadius: 0.54,   // narrow base (0.45 * level-1 radius 1.2)
-  rimRadius: 1.2,       // level-1 radius
+  height: 1.0,          // level-1 chalice height
+  bottomRadius: 0.32,   // narrow base (0.45 * level-1 radius 0.7), rounded
+  rimRadius: 0.7,       // level-1 radius
 };
 
 const at = (x: number, y: number, z: number) => ({ position: { x, y, z } });
@@ -37,12 +37,28 @@ describe('countInChalice', () => {
     expect(countInChalice([at(0, vol.bottomY + vol.height / 2, 0)], vol)).toBe(1);
   });
 
+  it('counts marbles mounded above the rim (overflow stacking) within rim radius', () => {
+    // A marble settled on top of others, slightly above the rim, must still
+    // count toward fill — otherwise the cup never registers as full once
+    // marbles start mounding.
+    const justAbove = vol.bottomY + vol.height + 0.05;   // 0.05 above rim
+    const wayAbove = vol.bottomY + vol.height + 0.4;     // half a marble-stack above
+    expect(countInChalice([at(0, justAbove, 0)], vol)).toBe(1);
+    expect(countInChalice([at(0, wayAbove, 0)], vol)).toBe(1);
+  });
+
+  it('still ignores marbles flying way above the rim (out of the system)', () => {
+    expect(countInChalice([at(0, vol.bottomY + vol.height + 5, 0)], vol)).toBe(0);
+  });
+
   it('ignores a marble below the chalice base', () => {
     expect(countInChalice([at(0, vol.bottomY - 0.5, 0)], vol)).toBe(0);
   });
 
-  it('ignores a marble above the rim (flying out the top)', () => {
-    expect(countInChalice([at(0, vol.bottomY + vol.height + 0.5, 0)], vol)).toBe(0);
+  it('ignores a marble flying way above the rim, past overflow headroom', () => {
+    // Within OVERFLOW_HEADROOM (0.72) marbles count as part of an overflow mound;
+    // beyond that they're considered out of the system (bounced clear / mid-air).
+    expect(countInChalice([at(0, vol.bottomY + vol.height + 1.5, 0)], vol)).toBe(0);
   });
 
   it('ignores a marble outside the chalice wall horizontally', () => {

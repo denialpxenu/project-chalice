@@ -27,7 +27,8 @@ export const radiusAt = (vol: ChaliceVolume, y: number): number => {
   return vol.bottomRadius + (vol.rimRadius - vol.bottomRadius) * t;
 };
 
-const INNER_MARGIN = 0.12; // ~1.5x marble radius (marble radius is ~0.08)
+const INNER_MARGIN = 0.05;       // tiny tolerance — marble center inside the rim radius = body inside cup
+const OVERFLOW_HEADROOM = 0.72;  // == 4 * MARBLE_RADIUS — marbles mounded above the rim still count
 
 export const countInChalice = (
   marbles: { position: Vec3 }[],
@@ -37,8 +38,10 @@ export const countInChalice = (
   for (const m of marbles) {
     const { x, y, z } = m.position;
     if (y < vol.bottomY) continue;
-    if (y > vol.bottomY + vol.height) continue;
-    const r = radiusAt(vol, y);
+    if (y > vol.bottomY + vol.height + OVERFLOW_HEADROOM) continue;
+    // Above the rim: use rim radius as the "still inside the cup column" check
+    const yClamped = Math.min(y, vol.bottomY + vol.height);
+    const r = radiusAt(vol, yClamped);
     const effective = Math.max(0, r - INNER_MARGIN);
     const horiz2 = x * x + z * z;
     if (horiz2 <= effective * effective) count++;

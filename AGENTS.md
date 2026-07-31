@@ -1,7 +1,8 @@
-# Project Chalice — Agent Operating Notes
+# Marbles Generations — Agent Operating Notes
 
 ## What This Is
 A new 3D cooperative-multiplayer marble physics game. Spun out from Project Marbles.
+Shipping name is **Marbles Generations**; the repo/directory is still `project-chalice`.
 
 ## SDK & Tooling
 - **Expo SDK 54 pinned** (matches user's Expo Go install). Read https://docs.expo.dev/versions/v54.0.0/ before native/config changes.

@@ -2,17 +2,19 @@ import React, { useState, useEffect } from 'react';
 import { StyleSheet, View, Text, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChaliceScene } from '../src/render/ChaliceScene';
+import { Splash } from '../src/components/Splash';
 import { useGameStore, selectIsFull } from '../src/state/store';
 
 // Version line for OTA verification — shown in HUD.
-const OTA_TAG = 'v0.1.0+ota3';
+const OTA_TAG = 'v0.4.0+gen1';
 
-const MIN_DISTANCE = 3;
-const MAX_DISTANCE = 15;
+const MIN_DISTANCE = 2;
+const MAX_DISTANCE = 12;
 const ZOOM_STEP = 1.2;
 
 export default function GameScreen() {
-  const [cameraDistance, setCameraDistance] = useState(7.5);
+  const [gameStarted, setGameStarted] = useState(false);
+  const [cameraDistance, setCameraDistance] = useState(4.8);
   const insets = useSafeAreaInsets();
 
   const level = useGameStore((s) => s.level);
@@ -31,6 +33,11 @@ export default function GameScreen() {
     }
   }, [isFull, level, initLevel]);
 
+  // Splash gate — shared template with Project Marbles.
+  if (!gameStarted) {
+    return <Splash onStart={() => setGameStarted(true)} />;
+  }
+
   return (
     <View style={styles.root}>
       <ChaliceScene cameraDistance={cameraDistance} />
@@ -40,7 +47,7 @@ export default function GameScreen() {
         style={[styles.topRow, { top: insets.top + 8 }]}
         pointerEvents="box-none"
       >
-        <Text style={styles.title}>Chalice</Text>
+        <Text style={styles.title}>Marbles Generations</Text>
         <Text style={styles.version}>{OTA_TAG}</Text>
       </View>
 

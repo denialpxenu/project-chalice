@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "Chalice",
-    "slug": "project-chalice",
+    "name": "Marbles Generations",
+    "slug": "marbles-generations",
     "version": "0.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "scheme": "chalice",
+    "scheme": "marblesgen",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "splash": {
@@ -15,14 +15,14 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.onyxmoon.chalice"
+      "bundleIdentifier": "com.onyxmoon.marblesgenerations"
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0B1220"
       },
-      "package": "com.onyxmoon.chalice",
+      "package": "com.onyxmoon.marblesgenerations",
       "edgeToEdgeEnabled": true
     },
     "web": {

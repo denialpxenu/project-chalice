@@ -1,6 +1,7 @@
-# Project Chalice
+# Marbles Generations
 
-3D cooperative-multiplayer marble physics game. Spun out from Project Marbles to explore:
+3D cooperative-multiplayer marble physics game (working repo name: `project-chalice`).
+Spun out from Project Marbles to explore:
 - Off-axis rotatable 3D camera (`three` + `@react-three/fiber` + `expo-gl`)
 - Procedurally scaling vessels (each level grows; high levels demand cooperation)
 - Fill-to-advance progression

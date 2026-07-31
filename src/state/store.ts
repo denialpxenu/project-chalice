@@ -1,13 +1,12 @@
 import { create } from 'zustand';
 import * as CANNON from 'cannon-es';
-import { LevelConfig, getLevelConfig } from '../game/leveling';
+import { LevelConfig, getLevelConfig, getMarbleRadius } from '../game/leveling';
 import { ChaliceVolume, countInChalice, isVesselFull } from '../game/fill';
 import {
   attachWallMaterial,
   buildChaliceBodies,
   createMarbleBody,
   createWorld,
-  MARBLE_RADIUS,
 } from '../physics/world';
 
 /**
@@ -26,17 +25,36 @@ import {
 
 const CHALICE_BOTTOM_Y_OFFSET = 0.68; // top-of-pedestal Y (must match scene)
 
-const volumeFromConfig = (cfg: LevelConfig): ChaliceVolume => ({
-  bottomY: CHALICE_BOTTOM_Y_OFFSET,
-  height: cfg.height,
-  bottomRadius: cfg.radius * 0.45,
-  rimRadius: cfg.radius,
-});
+/**
+ * Volume used by `countInChalice` and game logic.
+ *
+ * IMPORTANT: physics walls are cylindrical (not flared) — see
+ * src/physics/world.ts. So the volume we measure for "marble inside the
+ * cup" should be cylindrical too, using the chalice MID-radius (which
+ * matches the wall's inner surface).
+ *
+ * The visual chalice is still flared via LatheGeometry. The discrepancy
+ * is small (~10%) and not noticeable — marbles sit visibly inside the
+ * cup either way.
+ */
+const volumeFromConfig = (cfg: LevelConfig): ChaliceVolume => {
+  // Physics wall uses chaliceRadiusAtT(vol, 0.5) = rim * (0.45 + 0.55*0.25)
+  //                                              = rim * 0.5875
+  const physRadius = cfg.radius * 0.5875;
+  return {
+    bottomY: CHALICE_BOTTOM_Y_OFFSET,
+    height: cfg.height,
+    bottomRadius: physRadius,
+    rimRadius: physRadius,
+  };
+};
 
 type GameState = {
   level: number;
   config: LevelConfig;
   volume: ChaliceVolume;
+  /** Marble radius for the current level — shrinks after INFLECTION_LEVEL. */
+  marbleRadius: number;
   world: CANNON.World;
   marbleBodies: CANNON.Body[];
   inCount: number;
@@ -60,7 +78,7 @@ const setupLevel = (level: number) => {
     attachWallMaterial(world, b);
     world.addBody(b);
   }
-  return { config, volume, world };
+  return { config, volume, world, marbleRadius: getMarbleRadius(level) };
 };
 
 const initial = setupLevel(initialLevel);
@@ -69,6 +87,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   level: initialLevel,
   config: initial.config,
   volume: initial.volume,
+  marbleRadius: initial.marbleRadius,
   world: initial.world,
   marbleBodies: [],
   inCount: 0,
@@ -80,6 +99,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       level,
       config: fresh.config,
       volume: fresh.volume,
+      marbleRadius: fresh.marbleRadius,
       world: fresh.world,
       marbleBodies: [],
       inCount: 0,
@@ -88,14 +108,14 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   spawnMarble: () => {
-    const { world, volume, marbleBodies, totalSpawned } = get();
+    const { world, volume, marbleBodies, totalSpawned, marbleRadius } = get();
     // Slight horizontal jitter so they don't tower perfectly straight
     const jitter = () => (Math.random() - 0.5) * Math.min(0.15, volume.rimRadius * 0.3);
     const body = createMarbleBody(world, {
       x: jitter(),
-      y: volume.bottomY + volume.height + 0.6 + (totalSpawned % 4) * MARBLE_RADIUS * 2,
+      y: volume.bottomY + volume.height + 0.6 + (totalSpawned % 4) * marbleRadius * 2,
       z: jitter(),
-    });
+    }, marbleRadius);
     // Tiny initial downward bias so they don't float on spawn
     body.velocity.set(0, -0.5, 0);
     set({

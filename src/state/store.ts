@@ -39,6 +39,15 @@ import {
 const CHALICE_BOTTOM_Y_OFFSET = 0.68; // top-of-pedestal Y (must match scene)
 
 /**
+ * Physics interior radius as a fraction of the rendered rim radius.
+ *
+ * Slightly inside the glass so marbles never appear to clip through the wall,
+ * but NOT the old 0.5875 (a 41% radius cut, ~65% volume loss) which made the
+ * physics cup far smaller than the glass being drawn.
+ */
+const INTERIOR_INSET = 0.94;
+
+/**
  * Volume used by `countInChalice` and game logic.
  *
  * IMPORTANT: physics walls are cylindrical (not flared) — see
@@ -50,15 +59,31 @@ const CHALICE_BOTTOM_Y_OFFSET = 0.68; // top-of-pedestal Y (must match scene)
  * is small (~10%) and not noticeable — marbles sit visibly inside the
  * cup either way.
  */
+/**
+ * Physics volume for a level.
+ *
+ * HISTORY / BUG: this used to shrink the radius to `cfg.radius * 0.5875`, with a
+ * comment claiming the discrepancy was "~10% and not noticeable". It is a 41%
+ * radius reduction, i.e. the physics cup held only ~35% of the volume of the
+ * glass being drawn. Meanwhile getLevelConfig sizes required counts against the
+ * FULL radius. Result: level 5 asked for 127 marbles into a cup that could hold
+ * far fewer, so they stacked into a tower that overflowed the rim while the HUD
+ * still showed 102/127 — visible on device.
+ *
+ * The physics wall is now built at the true interior radius, inset by one wall
+ * thickness so the collision surface sits just inside the rendered glass rather
+ * than outside it.
+ */
 const volumeFromConfig = (cfg: LevelConfig): ChaliceVolume => {
-  // Physics wall uses chaliceRadiusAtT(vol, 0.5) = rim * (0.45 + 0.55*0.25)
-  //                                              = rim * 0.5875
-  const physRadius = cfg.radius * 0.5875;
+  // Small inset keeps marbles visually inside the glass instead of clipping it.
+  const interior = cfg.radius * INTERIOR_INSET;
   return {
     bottomY: CHALICE_BOTTOM_Y_OFFSET,
     height: cfg.height,
-    bottomRadius: physRadius,
-    rimRadius: physRadius,
+    // Physics wall is a cylinder (see world.ts), so bottom == rim. The taper
+    // used by capacity math lives in leveling.ts BOTTOM_RADIUS_RATIO.
+    bottomRadius: interior,
+    rimRadius: interior,
   };
 };
 

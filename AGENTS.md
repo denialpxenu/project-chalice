@@ -51,3 +51,18 @@ Port 8082 — Project Marbles already owns 8081.
 ## Git
 - Active branch: `main` (trunk-based)
 - Remote: TBD (will push to `github.com/denialpxenu/project-chalice`)
+
+## Supabase / Migrations
+- Project ref `frtedkwjcdmlsukxstrv` (shared with Project Marbles).
+- Apply DDL: `PGPASSWORD='<db-pw>' node scripts/apply_migration.js supabase/migrations/<file>.sql`
+- **Pooler host is `aws-1-us-east-2.pooler.supabase.com:5432`, user `postgres.<ref>`.**
+  Not the guessable `aws-0-us-east-1`. Wrong pooler hosts still resolve in DNS and
+  accept TCP, then fail with "(ENOTFOUND) tenant/user not found" — so DNS/port
+  checks prove nothing. `db.<ref>.supabase.co` is AAAA-only, unreachable from WSL2.
+- The `service_role` JWT CANNOT run DDL (PostgREST only) and is rejected by the
+  Management API (wants a `sbp_` PAT). DDL needs the DB password.
+- plpgsql: never name a `RETURNS TABLE` OUT param after a real column — it stays
+  in scope for the whole body and raises 42702. Use an `out_` prefix.
+- Credentials live in EAS env vars (`eas env:list --environment preview`), NOT in
+  `.env` — `.env` is gitignored and EAS builds from the git archive, so a local
+  `.env` silently yields a credential-less build.

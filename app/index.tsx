@@ -3,10 +3,13 @@ import { StyleSheet, View, Text, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChaliceScene } from '../src/render/ChaliceScene';
 import { Splash } from '../src/components/Splash';
+import { SettingsMenu } from '../src/components/SettingsMenu';
 import { useGameStore, selectIsFull, selectFill } from '../src/state/store';
+import { useSettingsStore } from '../src/state/settingsStore';
+import { play as playSound } from '../src/audio/sound';
 
 // Version line for OTA verification — shown in HUD.
-const OTA_TAG = 'v0.7.0+preview';
+const OTA_TAG = 'v0.8.0+preview';
 
 // Zoom is a MULTIPLIER on the auto-fit distance, not an absolute distance, so
 // framing stays correct as the vessel grows each level.
@@ -16,11 +19,13 @@ const ZOOM_STEP = 1.18;
 
 export default function GameScreen() {
   const [gameStarted, setGameStarted] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   // undefined => ChaliceScene auto-fits to the (growing) vessel. Zoom buttons
   // nudge a multiplier instead of an absolute distance, so framing stays correct
   // as levels scale up.
   const [zoom, setZoom] = useState(1);
   const insets = useSafeAreaInsets();
+  const hydrateSettings = useSettingsStore((s) => s.hydrate);
 
   const level = useGameStore((s) => s.level);
   const config = useGameStore((s) => s.config);
@@ -34,6 +39,13 @@ export default function GameScreen() {
   const reconcile = useGameStore((s) => s.reconcile);
   const isFull = useGameStore(selectIsFull);
   const fill = useGameStore(selectFill);
+
+  // Load persisted settings once, at mount rather than on game start: the
+  // graphics tier is read when the very first cannon world is built, so waiting
+  // until Begin would construct level 1 with the wrong solver iteration count.
+  useEffect(() => {
+    void hydrateSettings();
+  }, [hydrateSettings]);
 
   // Connect to the shared vessel once the player enters the game.
   useEffect(() => {
@@ -64,6 +76,7 @@ export default function GameScreen() {
   // Auto-advance when full
   useEffect(() => {
     if (isFull) {
+      playSound('levelComplete');
       const t = setTimeout(() => initLevel(level + 1), 1200);
       return () => clearTimeout(t);
     }
@@ -84,7 +97,16 @@ export default function GameScreen() {
         pointerEvents="box-none"
       >
         <Text style={styles.title}>Marbles Generations</Text>
-        <Text style={styles.version}>{OTA_TAG}</Text>
+        <View style={styles.topRight} pointerEvents="auto">
+          <Text style={styles.version}>{OTA_TAG}</Text>
+          <TouchableOpacity
+            style={styles.gearBtn}
+            onPress={() => setSettingsOpen(true)}
+            accessibilityLabel="Open settings"
+          >
+            <Text style={styles.gearBtnText}>⚙</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* Right-edge zoom rail */}
@@ -138,7 +160,7 @@ export default function GameScreen() {
         <View pointerEvents="auto">
           <TouchableOpacity
             style={styles.spawnBtn}
-            onPress={() => { void dropMarble(); }}
+            onPress={() => { playSound('drop'); void dropMarble(); }}
             activeOpacity={0.7}
             accessibilityLabel="Drop marble"
           >
@@ -162,6 +184,11 @@ export default function GameScreen() {
           </TouchableOpacity>
         </View>
       </View>
+
+      <SettingsMenu
+        visible={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+      />
     </View>
   );
 }
@@ -193,6 +220,18 @@ const styles = StyleSheet.create({
   },
   title: { color: '#F8FAFC', fontSize: 18, fontWeight: '900', letterSpacing: 2 },
   version: { color: '#64748B', fontSize: 11, fontVariant: ['tabular-nums'] },
+  topRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  gearBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(15,23,42,0.85)',
+    borderWidth: 1,
+    borderColor: 'rgba(148,163,184,0.4)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gearBtnText: { color: '#E2E8F0', fontSize: 17 },
   zoomRail: {
     position: 'absolute',
     right: 16,

@@ -3,6 +3,8 @@ import { useFrame } from '@react-three/fiber/native';
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { useGameStore } from '../state/store';
+import { useSettingsStore } from '../state/settingsStore';
+import { getQualityProfile } from './quality';
 
 type MarbleSwarmProps = {
   bodies: CANNON.Body[];
@@ -24,6 +26,8 @@ export function MarbleSwarm({ bodies }: MarbleSwarmProps) {
   // a proportionally smaller share of the vessel. Keying the geometry on it
   // forces a rebuild when the level changes.
   const marbleRadius = useGameStore((s) => s.marbleRadius);
+  const quality = useSettingsStore((s) => s.quality);
+  const profile = getQualityProfile(quality);
   const dummy = useMemo(() => new THREE.Object3D(), []);
   // Allocate a big upper bound; we'll only set the first `bodies.length` slots.
   const CAPACITY = 2000;
@@ -59,17 +63,24 @@ export function MarbleSwarm({ bodies }: MarbleSwarmProps) {
     <instancedMesh
       ref={meshRef}
       args={[undefined, undefined, CAPACITY]}
-      castShadow
-      receiveShadow
+      castShadow={profile.shadows}
+      receiveShadow={profile.shadows}
       frustumCulled={false}
     >
-      <sphereGeometry key={marbleRadius} args={[marbleRadius, 14, 14]}>
+      {/* Geometry is keyed on BOTH radius and segment count so switching the
+          graphics tier actually rebuilds the buffer rather than keeping the old
+          high-poly one alive — otherwise the toggle would change nothing. */}
+      <sphereGeometry
+        key={`${marbleRadius}:${profile.marbleSegments}`}
+        args={[marbleRadius, profile.marbleSegments, profile.marbleSegments]}
+      >
         <instancedBufferAttribute attach="attributes-color" args={[colorAttr.array, 3]} />
       </sphereGeometry>
       <meshStandardMaterial
         vertexColors
-        metalness={0.4}
+        metalness={profile.shadows ? 0.4 : 0.25}
         roughness={0.3}
+        flatShading={!profile.shadows && profile.marbleSegments <= 8}
       />
     </instancedMesh>
   );

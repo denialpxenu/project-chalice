@@ -21,6 +21,18 @@ import {
   isMultiplayerConfigured,
   subscribeVessel,
 } from '../net/vesselClient';
+import { useSettingsStore } from './settingsStore';
+import { getQualityProfile } from '../render/quality';
+
+/**
+ * Active simulated-body ceiling, derived from the graphics quality setting.
+ *
+ * Read through a function rather than captured, because RAF/physics closures
+ * capture state at creation time — a captured value would freeze at whatever the
+ * setting was when the level was built and the toggle would silently do nothing.
+ */
+const activeBodyCap = (): number =>
+  getQualityProfile(useSettingsStore.getState().quality).maxBodies;
 
 /**
  * Game store.
@@ -133,6 +145,13 @@ type GameState = {
   skipToLevel: (level: number) => void;
   /** Drop the local preview and snap back to the server's level. */
   rejoinServer: () => void;
+
+  /**
+   * Trim the simulated body list down to `cap`, removing the excess from the
+   * cannon world too. Called when the player lowers the graphics setting, which
+   * is precisely when they are already frame-starved.
+   */
+  applyBodyCap: (cap: number) => void;
 };
 
 const initialLevel = 1;
@@ -140,7 +159,8 @@ const initialLevel = 1;
 const setupLevel = (level: number) => {
   const config = getLevelConfig(level);
   const volume = volumeFromConfig(config);
-  const world = createWorld();
+  const profile = getQualityProfile(useSettingsStore.getState().quality);
+  const world = createWorld(profile.solverIterations);
   const chalice = buildChaliceBodies(volume, 14);
   for (const b of chalice.all) {
     attachWallMaterial(world, b);
@@ -179,6 +199,24 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   spawnMarble: () => {
     const { world, volume, marbleBodies, totalSpawned, marbleRadius } = get();
+
+    /**
+     * BODY CEILING.
+     *
+     * The design deliberately drives counts into the hundreds, and each marble
+     * is a cannon-es rigid body in an O(n^2)-ish NaiveBroadphase. Past the cap
+     * we still COUNT the contribution (totalSpawned, and the server count) but
+     * stop adding simulated bodies. Fill is authoritative server-side, so the
+     * HUD stays correct; only the local visual representation saturates.
+     *
+     * totalSpawned MUST still increment: it is the local attribution counter
+     * shown on the DROP button, and reconcile() compares against body length,
+     * not against it.
+     */
+    if (marbleBodies.length >= activeBodyCap()) {
+      set({ totalSpawned: totalSpawned + 1 });
+      return;
+    }
 
     /**
      * SPAWN PLACEMENT — must tolerate BULK spawning.
@@ -361,10 +399,30 @@ export const useGameStore = create<GameState>((set, get) => ({
     // Previewing a different level: the server's count belongs to a different
     // vessel. Spawning it here made marbles appear without pressing DROP.
     if (localOverride || remote.level !== level) return;
+    // Already saturated. Without this guard reconcileLocalSpawns would keep
+    // asking for more bodies every 250ms tick forever, burning CPU on a spawn
+    // that spawnMarble immediately refuses — the frame-rate hit the cap was
+    // meant to prevent, plus an unbounded totalSpawned climb.
+    if (marbleBodies.length >= activeBodyCap()) return;
     const toSpawn = reconcileLocalSpawns(remote.marbleCount, marbleBodies.length);
     for (let i = 0; i < toSpawn; i++) {
       get().spawnMarble();
     }
+  },
+
+  applyBodyCap: (cap: number) => {
+    const { world, marbleBodies } = get();
+    if (marbleBodies.length <= cap) return;
+    // Drop the OLDEST bodies: those have settled at the bottom of the vessel and
+    // are least likely to be the ones the player is currently watching fall.
+    const excess = marbleBodies.length - cap;
+    const removed = marbleBodies.slice(0, excess);
+    for (const b of removed) {
+      // Must leave the cannon world too, or the solver keeps paying for bodies
+      // nothing renders — which would make the graphics toggle a no-op.
+      world.removeBody(b);
+    }
+    set({ marbleBodies: marbleBodies.slice(excess) });
   },
 
   localOverride: false,

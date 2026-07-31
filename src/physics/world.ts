@@ -117,13 +117,16 @@ export const buildChaliceBodies = (vol: ChaliceVolume, _rings = 14): ChaliceBodi
  * - Broadphase: NaiveBroadphase (fine for <500 bodies)
  * - Step manually from useFrame at 1/60s with sub-steps.
  */
-export const createWorld = (): CANNON.World => {
+export const createWorld = (solverIterations = 12): CANNON.World => {
   const world = new CANNON.World();
   world.gravity.set(0, -9.82, 0);
   world.broadphase = new CANNON.NaiveBroadphase();
   world.allowSleep = true;
-  // Tune solver for stable contacts on a compact stack of marbles
-  (world.solver as unknown as { iterations: number }).iterations = 12;
+  // Tune solver for stable contacts on a compact stack of marbles.
+  // Iteration count is the main physics/frame-rate lever exposed by the graphics
+  // quality setting — see src/render/quality.ts.
+  (world.solver as unknown as { iterations: number }).iterations =
+    solverIterations;
   world.defaultContactMaterial.contactEquationStiffness = 1e8;
   world.defaultContactMaterial.contactEquationRelaxation = 3;
 

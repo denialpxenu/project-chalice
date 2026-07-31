@@ -26,6 +26,12 @@ const FORBIDDEN = [
   '@supabase/supabase-js',
   'react-native-url-polyfill',
   '@react-native-async-storage/async-storage',
+  // Storage natives. src/storage/kv.ts IS in the launch graph (the settings
+  // store hydrates at mount), so these must stay behind lazy require() calls
+  // exactly like the Supabase client. AsyncStorage in particular is known to
+  // throw on require when the native bridge is missing — verified in Jest, where
+  // it raises "NativeModule: AsyncStorage is null".
+  'expo-secure-store',
 ];
 
 const readIfExists = (p: string): string | null =>

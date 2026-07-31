@@ -1,0 +1,89 @@
+/**
+ * Graphics quality tiers.
+ *
+ * WHY THIS IS A PURE MODULE
+ * -------------------------
+ * Every knob that costs frame time is collected here as data, so the quality
+ * contract is unit-testable without mounting a GL context. The render tree reads
+ * `getQualityProfile(tier)` and spreads the values onto three/R3F props.
+ *
+ * The expensive things, measured roughly in order of cost on a mid-range Android
+ * under expo-gl:
+ *
+ *  1. Shadow mapping. A 1024x1024 depth pass re-rasterises every casting mesh.
+ *     With several hundred instanced marbles this is the single biggest cost.
+ *  2. Device pixel ratio. Cost scales with the SQUARE of dpr, so dropping from
+ *     2.0 to 1.25 is roughly a 2.6x reduction in fragment work.
+ *  3. Sphere tessellation. 14x14 segments = 364 tris per marble. At 500 marbles
+ *     that is 182k tris; 8x8 segments cuts it to 112 tris (56k).
+ *  4. The atmospheric <Sky /> dome — a full-screen scattering shader.
+ *  5. Physics solver iterations and body count.
+ *
+ * `low` is not meant to look bad. It keeps the desert read (sky colour, sand,
+ * glass) and gives up shadows, resolution and tessellation.
+ */
+
+export type QualityTier = 'high' | 'low';
+
+export type QualityProfile = {
+  /** Enable the shadow map pass at all. */
+  shadows: boolean;
+  /** Shadow map resolution (square). Ignored when `shadows` is false. */
+  shadowMapSize: number;
+  /**
+   * Device pixel ratio passed to the R3F Canvas. Lower = fewer fragments.
+   * Expressed as a [min, max] range, which is what R3F's `dpr` prop accepts.
+   */
+  dpr: [number, number];
+  /** Latitude/longitude segments for the marble sphere geometry. */
+  marbleSegments: number;
+  /** Render the drei <Sky /> scattering dome (vs. a flat clear-sky colour). */
+  atmosphericSky: boolean;
+  /** Render the distant dune silhouettes. */
+  farDunes: boolean;
+  /** cannon-es solver iterations per step. */
+  solverIterations: number;
+  /**
+   * Hard cap on simultaneously simulated marble bodies.
+   *
+   * Beyond this the vessel is represented by its fill NUMBER rather than one
+   * body per marble. The design intentionally pushes counts into the hundreds,
+   * so an unbounded body list is a guaranteed frame-time cliff.
+   */
+  maxBodies: number;
+};
+
+const PROFILES: Record<QualityTier, QualityProfile> = {
+  high: {
+    shadows: true,
+    shadowMapSize: 1024,
+    dpr: [1, 2],
+    marbleSegments: 14,
+    atmosphericSky: true,
+    farDunes: true,
+    solverIterations: 10,
+    maxBodies: 900,
+  },
+  low: {
+    shadows: false,
+    shadowMapSize: 512,
+    dpr: [0.75, 1.25],
+    marbleSegments: 8,
+    atmosphericSky: false,
+    farDunes: false,
+    solverIterations: 6,
+    maxBodies: 400,
+  },
+};
+
+export const getQualityProfile = (tier: QualityTier): QualityProfile =>
+  PROFILES[tier];
+
+export const QUALITY_TIERS: QualityTier[] = ['high', 'low'];
+
+/**
+ * Flat sky colour used when the scattering dome is disabled.
+ * Sampled from the <Sky /> output near the horizon-to-zenith midpoint so
+ * toggling quality does not change the scene's colour identity.
+ */
+export const FLAT_SKY_COLOR = '#5FA8DC';

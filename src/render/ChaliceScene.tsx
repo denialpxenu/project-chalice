@@ -18,6 +18,8 @@ import {
   FOG_FAR,
 } from './desertPalette';
 import { useGameStore } from '../state/store';
+import { useSettingsStore } from '../state/settingsStore';
+import { getQualityProfile, FLAT_SKY_COLOR } from './quality';
 
 type ChaliceSceneProps = {
   /**
@@ -100,6 +102,28 @@ function AutoFitCamera({ zoom, subjectHeight, subjectWidth, lookAtY }: {
 }
 
 /**
+ * Applies the quality tier's resolution scale.
+ *
+ * WHY NOT THE `dpr` CANVAS PROP: @react-three/fiber's NATIVE Canvas explicitly
+ * omits `dpr` from its props type (`Omit<RenderProps, 'size' | 'dpr'>` in
+ * native/Canvas.d.ts) because the drawing buffer is owned by expo-gl. The
+ * imperative `setDpr` on the R3F store is the supported path on native.
+ *
+ * Fragment cost scales with the SQUARE of this value, so it is the cheapest
+ * large win available on a fill-bound mobile GPU.
+ */
+function DprController({ dpr }: { dpr: [number, number] }) {
+  const setDpr = useThree((s) => s.setDpr);
+  React.useEffect(() => {
+    // Use the upper bound: R3F treats a [min, max] tuple as a clamp range for
+    // its own adaptive logic, but on native nothing drives that adaptation, so a
+    // range would leave the resolution pinned at the default.
+    setDpr(dpr[1]);
+  }, [setDpr, dpr]);
+  return null;
+}
+
+/**
  * Root 3D scene — a glass vessel on a marble pedestal, standing in open desert
  * under a clear midday sky.
  *
@@ -126,6 +150,8 @@ export function ChaliceScene({ zoom = 1 }: ChaliceSceneProps) {
   const config = useGameStore((s) => s.config);
   const volume = useGameStore((s) => s.volume);
   const marbleBodies = useGameStore((s) => s.marbleBodies);
+  const quality = useSettingsStore((s) => s.quality);
+  const profile = getQualityProfile(quality);
   // Pedestal sits on the floor; vessel rests on top of pedestal.
   // MUST match CHALICE_BOTTOM_Y_OFFSET in store.ts. Do not change.
   const pedestalHeight = 0.6;
@@ -150,7 +176,16 @@ export function ChaliceScene({ zoom = 1 }: ChaliceSceneProps) {
 
   return (
     <Canvas
-      shadows
+      /**
+       * `shadows` is keyed via a Canvas remount rather than toggled in place:
+       * three allocates the shadow-map WebGLRenderTarget when the renderer is
+       * constructed, so flipping the prop on a live renderer either leaves the
+       * target allocated (low tier still paying for it) or leaves meshes
+       * referencing a disposed one. Remounting is a visible one-frame blip that
+       * only happens when the player taps the toggle, which is acceptable.
+       */
+      key={`gl-${quality}`}
+      shadows={profile.shadows}
       /**
        * `antialias: false` DELIBERATELY.
        *
@@ -188,18 +223,25 @@ export function ChaliceScene({ zoom = 1 }: ChaliceSceneProps) {
         subjectWidth={subjectWidth}
         lookAtY={lookAtY}
       />
+      <DprController dpr={profile.dpr} />
 
       <fog attach="fog" args={[HORIZON_HAZE, FOG_NEAR, FOG_FAR]} />
 
-      {/* Clear-day sky dome */}
-      <Sky
-        distance={450000}
-        sunPosition={SKY_SUN_POSITION}
-        turbidity={2.2}
-        rayleigh={0.9}
-        mieCoefficient={0.006}
-        mieDirectionalG={0.82}
-      />
+      {/* Clear-day sky. On the low tier the full-screen atmospheric scattering
+          shader is swapped for a flat clear-sky background colour: same colour
+          identity, a fraction of the per-pixel cost. */}
+      {profile.atmosphericSky ? (
+        <Sky
+          distance={450000}
+          sunPosition={SKY_SUN_POSITION}
+          turbidity={2.2}
+          rayleigh={0.9}
+          mieCoefficient={0.006}
+          mieDirectionalG={0.82}
+        />
+      ) : (
+        <color attach="background" args={[FLAT_SKY_COLOR]} />
+      )}
 
       {/* Sky/ground bounce: blue from above, warm sand reflection from below.
           This is what keeps shadowed marble from going muddy grey. */}
@@ -211,8 +253,8 @@ export function ChaliceScene({ zoom = 1 }: ChaliceSceneProps) {
         position={KEY_LIGHT_POSITION}
         intensity={3.1}
         color={SUNLIGHT_COLOR}
-        castShadow
-        shadow-mapSize={[1024, 1024]}
+        castShadow={profile.shadows}
+        shadow-mapSize={[profile.shadowMapSize, profile.shadowMapSize]}
         shadow-camera-left={-8}
         shadow-camera-right={8}
         shadow-camera-top={8}
@@ -222,9 +264,11 @@ export function ChaliceScene({ zoom = 1 }: ChaliceSceneProps) {
         shadow-bias={-0.0005}
       />
 
-      {/* Desert ground + distant dune silhouettes */}
+      {/* Desert ground + distant dune silhouettes. Dunes are the first thing to
+          go on the low tier: they are pure background dressing that the fog
+          mostly eats anyway. */}
       <DesertFloor />
-      <FarDunes />
+      {profile.farDunes && <FarDunes />}
 
       <Pedestal position={[0, 0, 0]} height={pedestalHeight} radius={0.95} />
       <Chalice

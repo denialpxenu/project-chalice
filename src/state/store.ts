@@ -249,7 +249,10 @@ export const useGameStore = create<GameState>((set, get) => ({
  * Falling back to the local in-vessel count keeps solo/offline play working.
  */
 export const selectIsFull = (s: GameState) =>
-  s.remote
+  // Same level-match guard as selectFill: a remote snapshot for a DIFFERENT level
+  // must not decide completion for the level being played, or a local level skip
+  // could instantly "complete" the new level using the old level's target.
+  s.remote !== null && s.remote.level === s.level
     ? s.remote.completed
     : isVesselFull(s.inCount, s.config.requiredCount);
 
@@ -271,8 +274,16 @@ type Fill = { current: number; required: number; online: boolean };
 let fillCache: Fill | null = null;
 
 export const selectFill = (s: GameState): Fill => {
-  const current = s.remote ? s.remote.marbleCount : s.inCount;
-  const required = s.remote ? s.remote.requiredCount : s.config.requiredCount;
+  // Only trust the server snapshot when it describes the level we are actually
+  // playing. The local level-skip buttons change `level`/`config` without the
+  // server, which previously left the HUD showing e.g. "LEVEL 7 · 96/127" where
+  // 127 was level 5's target. See tests/hudConsistency.test.ts.
+  const remoteMatchesLevel = s.remote !== null && s.remote.level === s.level;
+
+  const current = remoteMatchesLevel ? s.remote!.marbleCount : s.inCount;
+  const required = remoteMatchesLevel
+    ? s.remote!.requiredCount
+    : s.config.requiredCount;
   const online = s.online;
 
   if (

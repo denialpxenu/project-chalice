@@ -58,18 +58,29 @@ export function useGlassMaterial(): THREE.Material {
     }
 
     // PATH B — fallback. Alpha-blended, no transmission, no env map.
+    //
+    // TUNING NOTE: opacity was 0.28, which over bright desert sand read as milky
+    // frosted glass rather than clear glass — the vessel looked like a solid
+    // ceramic pot on device. Clear glass in a bright scene is mostly INVISIBLE
+    // except at its edges, so the body is now much more transparent and the read
+    // comes from a strong specular rim instead.
     const m = new THREE.MeshPhysicalMaterial({
       color: GLASS_TINT,
       transparent: true,
-      opacity: 0.28,
-      roughness: 0.05,
+      opacity: 0.13,
+      roughness: 0.02,
       metalness: 0,
       clearcoat: 1,
-      clearcoatRoughness: 0.03,
+      clearcoatRoughness: 0.02,
       // Specular boost stands in for the missing refraction so the silhouette
       // still catches the sun on the rim.
       specularIntensity: 1,
-      reflectivity: 0.55,
+      reflectivity: 0.7,
+      // Rim-light the silhouette. Without transmission this is the main cue that
+      // there is a solid glass surface there at all.
+      sheen: 1,
+      sheenRoughness: 0.25,
+      sheenColor: new THREE.Color('#ffffff'),
       side: THREE.DoubleSide,
       // depthWrite off prevents the near wall from z-occluding the marbles and
       // the far wall behind it.

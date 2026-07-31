@@ -72,9 +72,20 @@ function AutoFitCamera({ zoom, subjectHeight, subjectWidth, lookAtY }: {
     const distance =
       Math.max(MIN_FIT_DISTANCE, distForHeight, distForWidth) * zoom;
 
-    // Preserve the viewing angle: elevated and off-axis so the player can see
-    // INTO the vessel and read the fill level, with the pedestal still in frame.
-    const dir = new THREE.Vector3(0.58, 0.46, 0.67).normalize();
+    /**
+     * VIEWING ANGLE — must keep the horizon on screen.
+     *
+     * The previous direction (0.58, 0.46, 0.67) gave a downward elevation of
+     * atan(0.461 / 0.887) = 27.4 degrees. Half of the 38 degree vertical FOV is
+     * only 19 degrees, so the horizon fell ABOVE the top of the frame and the
+     * sand plane filled the entire background: no sky, no dunes, no desert. The
+     * scene read as a jar on a blank tan field.
+     *
+     * Keeping elevation below ~13 degrees leaves the horizon comfortably inside
+     * the upper part of the frame while still looking down into the vessel enough
+     * to read the fill level.
+     */
+    const dir = new THREE.Vector3(0.58, 0.19, 0.67).normalize();
     camera.position.set(
       dir.x * distance,
       lookAtY + dir.y * distance,

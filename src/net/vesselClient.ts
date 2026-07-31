@@ -1,6 +1,5 @@
-import 'react-native-url-polyfill/auto';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import Constants from 'expo-constants';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { RemoteVessel } from './sync';
 
 /**
@@ -8,18 +7,29 @@ import type { RemoteVessel } from './sync';
  *
  * RUNTIME NOTES (React Native, not a browser)
  * -------------------------------------------
- * - `react-native-url-polyfill/auto` MUST be imported before supabase-js.
- *   supabase-js uses the WHATWG URL API, which RN's Hermes engine does not
- *   fully implement; without the polyfill realtime URL construction throws.
- * - Auth persistence uses an IN-MEMORY store, deliberately. supabase-js defaults
- *   to localStorage (absent in RN); the usual fix is AsyncStorage, but that is a
- *   NATIVE module imported at module scope in the app's entry graph. If it fails
- *   to resolve for any reason the app hard-crashes on launch before rendering a
- *   single frame — and a native dependency cannot be repaired over OTA.
- *   The only thing we lose is anon-session persistence across restarts, which
- *   costs attribution continuity and nothing else. Not worth a launch-crash risk.
- * - `detectSessionInUrl: false` — that is an OAuth-redirect browser concern and
- *   throws on RN where there is no window.location.
+ * NOTHING network-related is imported at module scope. This file is reachable
+ * from the app's launch import graph via src/state/store.ts, and a module-scope
+ * import that throws inside Hermes kills the app before the first frame renders.
+ * That exact failure shipped twice. `tests/entryGraphPurity.test.ts` now fails
+ * the build if a forbidden module reappears as a static import.
+ *
+ * Note the `import type` above: type-only imports are erased by the compiler and
+ * emit no require() at runtime, so they are safe. Only value imports are a risk.
+ *
+ * Loaded lazily inside getSupabase(), wrapped in try/catch:
+ * - `react-native-url-polyfill/auto` — MUST be evaluated before supabase-js.
+ *   supabase-js uses the WHATWG URL API, which Hermes does not fully implement;
+ *   without it realtime URL construction throws.
+ * - `@supabase/supabase-js` itself, which touches URL/fetch globals on import.
+ *
+ * Auth persistence uses an IN-MEMORY store, deliberately. supabase-js defaults to
+ * localStorage (absent in RN); the usual fix is AsyncStorage, but that is a NATIVE
+ * module and a native dependency cannot be repaired over OTA. The only thing lost
+ * is anon-session persistence across restarts — attribution continuity, nothing
+ * else. Not worth a launch-crash risk.
+ *
+ * `detectSessionInUrl: false` — an OAuth-redirect browser concern that throws on
+ * RN where there is no window.location.
  *
  * CREDENTIALS
  * -----------
@@ -67,6 +77,18 @@ export const getSupabase = (): SupabaseClient | null => {
   if (!isMultiplayerConfigured() || clientFailed) return null;
   if (client) return client;
   try {
+    // Lazy, in-function requires. These must NOT be static imports: this module
+    // is in the launch graph and a throw here would crash the app pre-render.
+    // Order matters — the URL polyfill has to be evaluated before supabase-js.
+    require('react-native-url-polyfill/auto');
+    const { createClient } = require('@supabase/supabase-js') as {
+      createClient: (
+        url: string,
+        key: string,
+        opts?: unknown
+      ) => SupabaseClient;
+    };
+
     client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
       auth: {
         storage: memoryStorage,

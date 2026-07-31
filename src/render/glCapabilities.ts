@@ -27,6 +27,52 @@ export function isRealWebGL2(gl: THREE.WebGLRenderer | null | undefined): boolea
 }
 
 /**
+ * True if multisampled renderbuffer storage actually works.
+ *
+ * THIS IS THE ONE THAT MATTERS. expo-gl EXPOSES `renderbufferStorageMultisample`
+ * but its implementation throws:
+ *
+ *   Error: Exception in HostFunction: EXGL: renderbufferStorageMultisample()
+ *   isn't implemented yet!
+ *
+ * three's transmission render target is created with `samples: 4`, so
+ * `renderTransmissionPass()` -> `setupRenderTarget()` hits it on the first frame
+ * that a transmissive material is visible, and the throw propagates out of the
+ * RAF loop and kills the app. A presence check (`typeof fn === 'function'`) is
+ * NOT enough — the function exists, it just throws. We must actually invoke it.
+ */
+export function supportsMultisampleRenderbuffer(
+  gl: THREE.WebGLRenderer | null | undefined
+): boolean {
+  try {
+    const ctx: any = gl?.getContext?.();
+    if (!ctx || typeof ctx.renderbufferStorageMultisample !== 'function') return false;
+
+    const rb = ctx.createRenderbuffer?.();
+    if (!rb) return false;
+    const prev = ctx.getParameter?.(ctx.RENDERBUFFER_BINDING) ?? null;
+    try {
+      ctx.bindRenderbuffer(ctx.RENDERBUFFER, rb);
+      // Smallest possible allocation; we only care whether it throws.
+      ctx.renderbufferStorageMultisample(ctx.RENDERBUFFER, 4, ctx.RGBA8, 1, 1);
+      // Some implementations report failure via getError instead of throwing.
+      const err = ctx.getError?.();
+      return !err;
+    } finally {
+      try {
+        ctx.bindRenderbuffer(ctx.RENDERBUFFER, prev);
+        ctx.deleteRenderbuffer(rb);
+      } catch {
+        /* cleanup is best-effort */
+      }
+    }
+  } catch {
+    // expo-gl throws here — exactly the crash we are preventing.
+    return false;
+  }
+}
+
+/**
  * True if MeshPhysicalMaterial.transmission can be expected to render.
  *
  * RISKY FEATURE — see Chalice.tsx.
@@ -36,8 +82,10 @@ export function isRealWebGL2(gl: THREE.WebGLRenderer | null | undefined): boolea
  *   2. `textureLod()` in transmission_pars_fragment.glsl
  *      -> GLSL3 / WebGL2 (or EXT_shader_texture_lod on GL1, which expo-gl
  *         does not reliably advertise)
- * If either is missing the shader fails to link and the mesh renders BLACK,
- * which is the single worst outcome for a glass container. So we probe.
+ *   3. MULTISAMPLED renderbuffer storage, because the target is created with
+ *      `samples: 4`. expo-gl throws on this. This was the actual crash.
+ * If either of the first two is missing the shader fails to link and the mesh
+ * renders BLACK; if the third is missing the app HARD CRASHES. So we probe all.
  */
 export function supportsTransmission(gl: THREE.WebGLRenderer | null | undefined): boolean {
   if (!isRealWebGL2(gl)) return false;
@@ -50,7 +98,10 @@ export function supportsTransmission(gl: THREE.WebGLRenderer | null | undefined)
         return false;
       }
     };
-    return has('EXT_color_buffer_half_float') || has('EXT_color_buffer_float');
+    if (!has('EXT_color_buffer_half_float') && !has('EXT_color_buffer_float')) {
+      return false;
+    }
+    return supportsMultisampleRenderbuffer(gl);
   } catch {
     return false;
   }

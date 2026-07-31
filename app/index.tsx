@@ -6,7 +6,7 @@ import { Splash } from '../src/components/Splash';
 import { useGameStore, selectIsFull, selectFill } from '../src/state/store';
 
 // Version line for OTA verification — shown in HUD.
-const OTA_TAG = 'v0.5.3+rendorloop';
+const OTA_TAG = 'v0.5.4+noMSAA';
 
 const MIN_DISTANCE = 2;
 const MAX_DISTANCE = 12;

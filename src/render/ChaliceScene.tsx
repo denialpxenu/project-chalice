@@ -57,7 +57,26 @@ export function ChaliceScene({ cameraDistance = 4.8 }: ChaliceSceneProps) {
   return (
     <Canvas
       shadows
-      gl={{ antialias: true }}
+      /**
+       * `antialias: false` DELIBERATELY.
+       *
+       * expo-gl exposes `renderbufferStorageMultisample` but throws
+       * "EXGL: renderbufferStorageMultisample() isn't implemented yet!" when it
+       * is called. Requesting MSAA pushes three toward multisampled render
+       * targets, and the throw escapes the RAF loop and kills the process.
+       * See src/render/glCapabilities.ts.
+       */
+      gl={{ antialias: false }}
+      onCreated={(state) => {
+        // Belt and braces: three reads this when sizing render targets. Forcing
+        // 0 keeps any internal target non-multisampled even if a future
+        // three/drei version tries to allocate one.
+        try {
+          (state.gl as unknown as { samples?: number }).samples = 0;
+        } catch {
+          /* non-fatal */
+        }
+      }}
       camera={{
         position: [cameraDistance * 0.55, cameraDistance * 0.5, cameraDistance * 0.75],
         fov: 35,

@@ -19,8 +19,25 @@ import {
 import { useGameStore } from '../state/store';
 
 type ChaliceSceneProps = {
-  cameraDistance?: number;
+  /**
+   * Multiplier on the auto-fit camera distance. 1 = auto-fit, <1 closer, >1
+   * further. A multiplier (rather than an absolute distance) keeps framing
+   * correct as the vessel grows every level.
+   */
+  zoom?: number;
 };
+
+/** Vertical field of view, degrees. Framing math depends on this. */
+const CAMERA_FOV = 38;
+
+/**
+ * Fraction of frame height the subject (pedestal + vessel) should occupy.
+ * 0.55 leaves sky above and sand below, so the desert setting reads.
+ */
+const FRAME_FILL = 0.55;
+
+/** Never get closer than this, or the vessel clips the near plane on level 1. */
+const MIN_FIT_DISTANCE = 3.4;
 
 /**
  * Root 3D scene — a glass vessel on a marble pedestal, standing in open desert
@@ -45,7 +62,7 @@ type ChaliceSceneProps = {
  *   "Cannot read property 'x' of undefined". Single-finger rotate is
  *   stable. Zoom is exposed via the HUD's distance prop instead.
  */
-export function ChaliceScene({ cameraDistance = 4.8 }: ChaliceSceneProps) {
+export function ChaliceScene({ zoom = 1 }: ChaliceSceneProps) {
   const config = useGameStore((s) => s.config);
   const volume = useGameStore((s) => s.volume);
   const marbleBodies = useGameStore((s) => s.marbleBodies);
@@ -53,6 +70,25 @@ export function ChaliceScene({ cameraDistance = 4.8 }: ChaliceSceneProps) {
   // MUST match CHALICE_BOTTOM_Y_OFFSET in store.ts. Do not change.
   const pedestalHeight = 0.6;
   const chaliceY = pedestalHeight + 0.08; // == 0.68
+
+  /**
+   * FRAMING. The vessel grows every level, so a fixed camera distance eventually
+   * either crops the vessel or leaves it a speck. Distance is derived from the
+   * actual subject height (pedestal + vessel) using the vertical FOV, so the
+   * subject occupies a consistent fraction of frame at every level.
+   *
+   * The shipped build used a flat 4.8 with an untracked default, which framed the
+   * pedestal filling the lower half of the screen and hid the desert entirely.
+   */
+  const subjectHeight = chaliceY + config.height;
+  const fovRad = (CAMERA_FOV * Math.PI) / 180;
+  // Distance needed to fit `subjectHeight / FRAME_FILL` in view vertically.
+  const fitDistance = subjectHeight / FRAME_FILL / (2 * Math.tan(fovRad / 2));
+  const distance = Math.max(MIN_FIT_DISTANCE, fitDistance) * zoom;
+
+  // Aim at the vessel's mid-body, biased slightly low so the pedestal and its
+  // shadow on the sand stay in frame — that is what sells "standing in a desert".
+  const lookAtY = chaliceY + config.height * 0.42;
 
   return (
     <Canvas
@@ -78,8 +114,10 @@ export function ChaliceScene({ cameraDistance = 4.8 }: ChaliceSceneProps) {
         }
       }}
       camera={{
-        position: [cameraDistance * 0.55, cameraDistance * 0.5, cameraDistance * 0.75],
-        fov: 35,
+        // Slightly above the rim looking gently down, so the player can see INTO
+        // the vessel and read the fill level at a glance.
+        position: [distance * 0.62, lookAtY + distance * 0.42, distance * 0.78],
+        fov: CAMERA_FOV,
         near: 0.1,
         far: 200,
       }}
@@ -141,7 +179,7 @@ export function ChaliceScene({ cameraDistance = 4.8 }: ChaliceSceneProps) {
         enableZoom={false}
         minPolarAngle={Math.PI / 8}      // can't look from straight down
         maxPolarAngle={Math.PI / 2.1}    // can't look from below floor
-        target={[0, chaliceY + config.height / 2, 0]}
+        target={[0, lookAtY, 0]}
         enableDamping
         dampingFactor={0.1}
       />

@@ -6,15 +6,20 @@ import { Splash } from '../src/components/Splash';
 import { useGameStore, selectIsFull, selectFill } from '../src/state/store';
 
 // Version line for OTA verification — shown in HUD.
-const OTA_TAG = 'v0.5.4+noMSAA';
+const OTA_TAG = 'v0.6.0+framing';
 
-const MIN_DISTANCE = 2;
-const MAX_DISTANCE = 12;
-const ZOOM_STEP = 1.2;
+// Zoom is a MULTIPLIER on the auto-fit distance, not an absolute distance, so
+// framing stays correct as the vessel grows each level.
+const MIN_ZOOM = 0.55;
+const MAX_ZOOM = 2.2;
+const ZOOM_STEP = 1.18;
 
 export default function GameScreen() {
   const [gameStarted, setGameStarted] = useState(false);
-  const [cameraDistance, setCameraDistance] = useState(4.8);
+  // undefined => ChaliceScene auto-fits to the (growing) vessel. Zoom buttons
+  // nudge a multiplier instead of an absolute distance, so framing stays correct
+  // as levels scale up.
+  const [zoom, setZoom] = useState(1);
   const insets = useSafeAreaInsets();
 
   const level = useGameStore((s) => s.level);
@@ -68,7 +73,7 @@ export default function GameScreen() {
 
   return (
     <View style={styles.root}>
-      <ChaliceScene cameraDistance={cameraDistance} />
+      <ChaliceScene zoom={zoom} />
 
       {/* Top status row */}
       <View
@@ -84,13 +89,13 @@ export default function GameScreen() {
         <View pointerEvents="auto" style={{ gap: 8 }}>
           <TouchableOpacity
             style={styles.iconBtn}
-            onPress={() => setCameraDistance((d) => Math.max(MIN_DISTANCE, d / ZOOM_STEP))}
+            onPress={() => setZoom((z) => Math.max(MIN_ZOOM, z / ZOOM_STEP))}
           >
             <Text style={styles.iconBtnText}>+</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.iconBtn}
-            onPress={() => setCameraDistance((d) => Math.min(MAX_DISTANCE, d * ZOOM_STEP))}
+            onPress={() => setZoom((z) => Math.min(MAX_ZOOM, z * ZOOM_STEP))}
           >
             <Text style={styles.iconBtnText}>−</Text>
           </TouchableOpacity>

@@ -118,15 +118,18 @@ describe('getLevelConfig', () => {
     expect(r100 / r1).toBeLessThan(12);
   });
 
-  it('level-1 cup volume roughly matches 20 marbles at sphere-pack density (so it actually overflows)', () => {
-    // Truncated-cone volume: V = (π·h/3)·(R² + R·r + r²) with r = 0.45·R.
-    // Marble packed volume = N · (4/3·π·MARBLE_RADIUS³) / 0.64 (random sphere pack).
+  it('level-1 target fits inside the cup with room to spare (no longer overflow-based)', () => {
+    // DESIGN CHANGE: levels used to be sized so the target roughly EQUALLED cup
+    // capacity, i.e. completion meant overflowing. With a fixed 0.18 marble the
+    // required count then outgrew capacity from level 2 on and those levels became
+    // impossible. Targets are now a fraction of capacity, and level 1 is the
+    // roomiest of all because its marble radius is clamped for tactility.
     const PACKING = 0.64;
     const cfg = getLevelConfig(1);
     const marblePackedVolume = (cfg.requiredCount * marbleVolume(1)) / PACKING;
     const ratio = marblePackedVolume / vesselVolume(1);
-    expect(ratio).toBeGreaterThan(0.85);
-    expect(ratio).toBeLessThan(1.3);
+    expect(ratio).toBeLessThan(1); // must FIT, not overflow
+    expect(ratio).toBeGreaterThan(0.3); // but not look empty
   });
 
   it('keeps radius and height numerically rounded for clean physics (round2)', () => {
@@ -146,10 +149,21 @@ describe('getMarbleRadius', () => {
     expect(getMarbleRadius(9)).toBe(getMarbleRadius(9));
   });
 
-  it('keeps the legacy 0.18 radius through the gentle phase', () => {
-    for (let lvl = 1; lvl <= INFLECTION_LEVEL; lvl++) {
-      expect(getMarbleRadius(lvl)).toBe(0.18);
+  it('clamps to the chunky 0.18 radius at level 1 and never exceeds it', () => {
+    // Radius is now DERIVED from capacity/target, capped at BASE_MARBLE_RADIUS.
+    // Only level 1 is small enough for the cap to bind.
+    expect(getMarbleRadius(1)).toBe(0.18);
+    for (let lvl = 1; lvl <= 100; lvl++) {
+      expect(getMarbleRadius(lvl)).toBeLessThanOrEqual(0.18);
     }
+  });
+
+  it('shrinks marbles from level 3 onward, once the clamp stops binding', () => {
+    // The derived radius exceeds the 0.18 cap at levels 1-2, so both clamp to
+    // 0.18. From level 3 the derived value takes over and decreases every level.
+    expect(getMarbleRadius(2)).toBe(0.18);
+    expect(getMarbleRadius(3)).toBeLessThan(0.18);
+    expect(getMarbleRadius(6)).toBeLessThan(getMarbleRadius(3));
   });
 
   it('shrinks marbles monotonically after the inflection level', () => {

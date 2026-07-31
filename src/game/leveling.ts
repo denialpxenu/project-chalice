@@ -88,9 +88,9 @@ export const SOLO_SITTING_CAP = 180;
 export const SOLO_MARATHON_CAP = 540;
 
 // --- Phase 1 (gentle) tuning -------------------------------------------------
-const BASE_RADIUS = 0.7;   // level-1 rim radius — opens ~4 marbles across
+const BASE_RADIUS = 0.95;  // level-1 rim radius — ~2.6 marbles across at the rim
 const BASE_HEIGHT = 1.0;   // level-1 interior height
-const BASE_COUNT = 20;     // level-1 fill target
+const BASE_COUNT = 20;     // level-1 fill target — unchanged, keeps SQL parity
 const VESSEL_EXP_SLOW = 0.18;
 const COUNT_EXP_SLOW = 1.15;
 
@@ -98,10 +98,39 @@ const COUNT_EXP_SLOW = 1.15;
 const VESSEL_EXP_FAST = 0.75;
 const COUNT_EXP_FAST = 2.7;
 
-// --- Marble shrink lever (phase 2 only) -------------------------------------
-/** Baseline marble radius; must stay in sync with MARBLE_RADIUS in physics/world.ts. */
+// --- Marble shrink lever -----------------------------------------------------
+/**
+ * Baseline marble radius; must stay in sync with MARBLE_RADIUS in physics/world.ts.
+ * Used as an UPPER BOUND only — the actual radius is derived (see getMarbleRadius).
+ */
 export const BASE_MARBLE_RADIUS = 0.18;
-const MARBLE_SHRINK_EXP = 0.12;
+
+/**
+ * Interior taper: bottom radius as a fraction of rim radius. Must match the
+ * frustum geometry rendered by Chalice.tsx and used by fill.ts.
+ */
+export const BOTTOM_RADIUS_RATIO = 0.62;
+
+/**
+ * Random close-packing efficiency for equal spheres (~0.62-0.64). Marbles do not
+ * arrange themselves in a perfect lattice, so the usable fraction of interior
+ * volume is well below 1.
+ */
+export const PACKING_EFFICIENCY = 0.62;
+
+/**
+ * Fraction of packing capacity a level requires in order to complete.
+ *
+ * WHY THIS EXISTS: with a FIXED marble radius the required count outgrew the
+ * vessel's physical capacity from level 2 on (2.29x over capacity by level 6),
+ * making those levels impossible to finish no matter how many people helped.
+ * Deriving the marble radius from this ratio guarantees every level is
+ * completable while still leaving visible headroom below the rim.
+ */
+export const TARGET_FILL_RATIO = 0.72;
+
+/** Smallest radius we will ever render — below this marbles stop reading as objects. */
+const MIN_MARBLE_RADIUS = 0.045;
 
 export type LevelConfig = {
   level: number;
@@ -141,17 +170,45 @@ const fillTarget = (level: number): number => {
 };
 
 /**
+ * Interior volume of the vessel frustum for a level, in world units cubed.
+ * Frustum volume = pi*h/3 * (R^2 + R*r + r^2).
+ */
+export const interiorVolume = (level: number): number => {
+  assertLevel(level);
+  const scale = vesselScale(level);
+  const rim = BASE_RADIUS * scale;
+  const bottom = rim * BOTTOM_RADIUS_RATIO;
+  const height = BASE_HEIGHT * scale;
+  return ((Math.PI * height) / 3) * (rim * rim + rim * bottom + bottom * bottom);
+};
+
+/**
  * Marble radius for a level.
  *
- * Constant through the gentle phase so early play feels tactile and chunky.
- * From level 7 it decays as (INFLECTION_LEVEL / level) ^ 0.12, which — combined
- * with the accelerated vessel growth — makes each individual marble's share of
- * the vessel shrink faster after level 6 than before it.
+ * DERIVED, not hand-tuned. Solving
+ *   required = TARGET_FILL_RATIO * PACKING_EFFICIENCY * V / ((4/3)*pi*r^3)
+ * for r guarantees the fill target is always a fixed fraction of what the vessel
+ * can physically hold — so every level is completable and none looks empty at
+ * completion. Clamped to BASE_MARBLE_RADIUS so early marbles stay chunky, and to
+ * MIN_MARBLE_RADIUS so deep levels stay visible and physically stable.
  */
 export const getMarbleRadius = (level: number): number => {
   assertLevel(level);
-  if (level <= INFLECTION_LEVEL) return BASE_MARBLE_RADIUS;
-  return round4(BASE_MARBLE_RADIUS * Math.pow(INFLECTION_LEVEL / level, MARBLE_SHRINK_EXP));
+  const volumeBudget =
+    (PACKING_EFFICIENCY * interiorVolume(level) * TARGET_FILL_RATIO) / fillTarget(level);
+  const derived = Math.cbrt((3 * volumeBudget) / (4 * Math.PI));
+  return round4(Math.min(BASE_MARBLE_RADIUS, Math.max(MIN_MARBLE_RADIUS, derived)));
+};
+
+/**
+ * How many marbles of this level's size the vessel can physically hold.
+ * This is the hard ceiling a fill target must stay under.
+ */
+export const packingCapacity = (level: number): number => {
+  assertLevel(level);
+  const r = getMarbleRadius(level);
+  const marbleVolume = (4 / 3) * Math.PI * r * r * r;
+  return Math.floor((PACKING_EFFICIENCY * interiorVolume(level)) / marbleVolume);
 };
 
 /**

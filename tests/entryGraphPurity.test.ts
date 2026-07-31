@@ -32,6 +32,10 @@ const FORBIDDEN = [
   // throw on require when the native bridge is missing — verified in Jest, where
   // it raises "NativeModule: AsyncStorage is null".
   'expo-secure-store',
+  // Crypto native, reached from src/net/secureRandom.ts. Same rule: lazy require
+  // only. Note it must FAIL CLOSED rather than fall back to Math.random, because
+  // share codes and owner tokens are bearer capabilities.
+  'expo-crypto',
 ];
 
 const readIfExists = (p: string): string | null =>

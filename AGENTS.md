@@ -4,6 +4,22 @@
 A new 3D cooperative-multiplayer marble physics game. Spun out from Project Marbles.
 Shipping name is **Marbles Generations**; the repo/directory is still `project-chalice`.
 
+## Product Decisions — READ FIRST
+`docs/PRODUCT_DECISIONS.md` is authoritative for identity, skins, monetization,
+and build-variant policy. Locked decisions, in brief:
+- **Identity: Play Games Services**, not Google OAuth. Supabase has no PGS
+  provider, so verification goes through a Supabase Edge Function.
+- **Anon auth is enabled** and stays; PGS layers on top. Anon→PGS account
+  linking requires DURABLE session storage — the current in-memory auth shim
+  loses the user on restart and must be migrated to `kv.ts` `secret` first.
+- **Skins are per-vessel** (marbles, glass, pedestal, desert); the owner's
+  choice is what visitors see.
+- **Monetize with BOTH rewarded ads and IAP.** Entitlements are server-side
+  only (RLS + `SECURITY DEFINER` RPC + AdMob SSV) — never device-local.
+- **Trunk-based, no production branch.** Debug UI (level +/- buttons, version
+  string) gates on `process.env.APP_VARIANT !== 'production'` so it is
+  dead-stripped from production bundles.
+
 ## SDK & Tooling
 - **Expo SDK 54 pinned** (matches user's Expo Go install). Read https://docs.expo.dev/versions/v54.0.0/ before native/config changes.
 - **Never `expo install <pkg>`** — use `npm install <pkg> --legacy-peer-deps`. SDK 54 + RN 0.81 + React 19 peer deps conflict otherwise.

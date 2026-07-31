@@ -92,6 +92,39 @@ describe('debug level skip does not trigger phantom drops', () => {
     expect(useGameStore.getState().marbleBodies.length).toBe(before + 1);
   });
 
+  /**
+   * REGRESSION: skip BEFORE the first server snapshot.
+   *
+   * skipToLevel used to only set localOverride when it already knew the server's
+   * level. Skipping in the window before `current_vessel()` replied therefore
+   * left the client unprotected: the next DROP's RPC reply carried the server's
+   * level, applyRemote saw a mismatch with no override, and called initLevel() —
+   * destroying the freshly spawned marble AND moving the player back a level.
+   *
+   * Measured before the fix: bodies went 1 -> 0 across a single dropMarble().
+   */
+  it('a skip before any server snapshot still counts as a preview', () => {
+    expect(useGameStore.getState().remote).toBeNull();
+    useGameStore.getState().skipToLevel(3);
+    expect(useGameStore.getState().localOverride).toBe(true);
+  });
+
+  it('a pre-snapshot preview survives a late server snapshot for another level', () => {
+    useGameStore.getState().skipToLevel(3);
+    useGameStore.getState().spawnMarble();
+
+    // The first snapshot finally arrives, describing a different level.
+    useGameStore.getState().applyRemote({
+      level: 1,
+      marbleCount: 12,
+      requiredCount: 20,
+    });
+
+    // Neither the level nor the local marble may be discarded.
+    expect(useGameStore.getState().level).toBe(3);
+    expect(useGameStore.getState().marbleBodies.length).toBe(1);
+  });
+
   it('returning to the server level clears the override and resyncs', () => {
     useGameStore.getState().applyRemote({
       level: 2,

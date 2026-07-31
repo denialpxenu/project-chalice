@@ -431,9 +431,26 @@ export const useGameStore = create<GameState>((set, get) => ({
     const target = Math.max(1, Math.round(level));
     const serverLevel = get().remote?.level;
     get().initLevel(target);
-    // Only an override if it actually differs from the server. Landing back on
-    // the server's level (or being offline) is a normal join, not a preview.
-    set({ localOverride: serverLevel !== undefined && target !== serverLevel });
+    /**
+     * An explicit skip is ALWAYS a preview intent, even before the first server
+     * snapshot has arrived.
+     *
+     * BUG THIS FIXES: the override used to require a known server level
+     * (`serverLevel !== undefined && target !== serverLevel`), so skipping
+     * BEFORE the first `current_vessel()` reply left `localOverride === false`.
+     * The next DROP then round-tripped to the server, `applyRemote` saw the
+     * server's level differ from the previewed one with no override set, and
+     * called `initLevel(serverLevel)` — wiping the just-spawned marble and
+     * yanking the player back a level. That is exactly the reported symptom
+     * ("when you do click drop, it goes back a level"), surviving in the window
+     * before the first snapshot.
+     *
+     * When the server level IS known and we land on it, this is a normal rejoin
+     * rather than a preview.
+     */
+    set({
+      localOverride: serverLevel === undefined ? true : target !== serverLevel,
+    });
   },
 
   rejoinServer: () => {

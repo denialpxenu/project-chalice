@@ -7,6 +7,7 @@ import { SettingsMenu } from '../src/components/SettingsMenu';
 import { useGameStore, selectIsFull, selectFill } from '../src/state/store';
 import { useSettingsStore } from '../src/state/settingsStore';
 import { play as playSound } from '../src/audio/sound';
+import { IS_PREVIEW } from '../src/config/variant';
 
 // Version line for OTA verification — shown in HUD.
 const OTA_TAG = 'v0.8.0+preview';
@@ -98,7 +99,8 @@ export default function GameScreen() {
       >
         <Text style={styles.title}>Marbles Generations</Text>
         <View style={styles.topRight} pointerEvents="auto">
-          <Text style={styles.version}>{OTA_TAG}</Text>
+          {/* Version string is developer scaffolding — preview builds only. */}
+          {IS_PREVIEW && <Text style={styles.version}>{OTA_TAG}</Text>}
           <TouchableOpacity
             style={styles.gearBtn}
             onPress={() => setSettingsOpen(true)}
@@ -169,20 +171,28 @@ export default function GameScreen() {
           </TouchableOpacity>
         </View>
 
-        <View pointerEvents="auto" style={{ flexDirection: 'row', gap: 8 }}>
-          <TouchableOpacity
-            style={styles.smallBtn}
-            onPress={() => skipToLevel(Math.max(1, level - 1))}
-          >
-            <Text style={styles.smallBtnText}>−</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.smallBtn}
-            onPress={() => skipToLevel(level + 1)}
-          >
-            <Text style={styles.smallBtnText}>+</Text>
-          </TouchableOpacity>
-        </View>
+        {/* DEBUG level skip — PREVIEW BUILDS ONLY.
+            These drive a client-side level override against a shared,
+            server-authoritative fill count, so shipping them (even hidden)
+            would be a cheat vector. Gating on the build-time constant means
+            Metro strips this subtree from the production bundle entirely.
+            See docs/PRODUCT_DECISIONS.md §5. */}
+        {IS_PREVIEW && (
+          <View pointerEvents="auto" style={{ flexDirection: 'row', gap: 8 }}>
+            <TouchableOpacity
+              style={styles.smallBtn}
+              onPress={() => skipToLevel(Math.max(1, level - 1))}
+            >
+              <Text style={styles.smallBtnText}>−</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.smallBtn}
+              onPress={() => skipToLevel(level + 1)}
+            >
+              <Text style={styles.smallBtnText}>+</Text>
+            </TouchableOpacity>
+          </View>
+        )}
       </View>
 
       <SettingsMenu

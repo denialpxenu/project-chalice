@@ -1,0 +1,125 @@
+import * as fs from 'fs';
+import * as path from 'path';
+
+/**
+ * PRODUCTION BUILD HYGIENE
+ * ------------------------
+ * The debug level +/- buttons drive a purely client-side level override against a
+ * shared, server-authoritative fill count. Shipping them to production would be a
+ * cheat vector, and the version string is developer scaffolding.
+ *
+ * Two layers are asserted here:
+ *
+ *  1. RUNTIME — with APP_VARIANT=production, the variant module reports
+ *     production and IS_PREVIEW is false.
+ *  2. SOURCE — the debug controls in app/index.tsx are actually GATED on
+ *     IS_PREVIEW. A runtime flag nobody reads is worse than no flag, because it
+ *     reads as protection while providing none.
+ *
+ * Layer 2 is a source assertion rather than a render assertion on purpose: Metro
+ * inlines process.env.APP_VARIANT at BUILD time, so under Jest the constant is
+ * whatever the test process set. Rendering proves nothing about the shipped
+ * bundle; the gate's presence in source does.
+ */
+
+const ROOT = path.resolve(__dirname, '..');
+
+describe('build variant', () => {
+  const OLD = process.env.APP_VARIANT;
+
+  afterEach(() => {
+    if (OLD === undefined) delete process.env.APP_VARIANT;
+    else process.env.APP_VARIANT = OLD;
+    jest.resetModules();
+  });
+
+  const loadVariant = (v: string | undefined) => {
+    if (v === undefined) delete process.env.APP_VARIANT;
+    else process.env.APP_VARIANT = v;
+    let mod!: typeof import('../src/config/variant');
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      mod = require('../src/config/variant');
+    });
+    return mod;
+  };
+
+  it('reports production when APP_VARIANT=production', () => {
+    const m = loadVariant('production');
+    expect(m.APP_VARIANT).toBe('production');
+    expect(m.IS_PRODUCTION).toBe(true);
+    expect(m.IS_PREVIEW).toBe(false);
+  });
+
+  it('reports preview for the preview profile', () => {
+    const m = loadVariant('preview');
+    expect(m.IS_PREVIEW).toBe(true);
+    expect(m.IS_PRODUCTION).toBe(false);
+  });
+
+  it('treats development as preview-like (debug affordances on)', () => {
+    expect(loadVariant('development').IS_PREVIEW).toBe(true);
+  });
+
+  it('defaults to preview when unset, never to production', () => {
+    // An unset variant means a local `expo start`. Defaulting to production
+    // would strip the debug tools a developer needs; defaulting the OTHER way
+    // can never silently ship, because eas.json always sets it explicitly.
+    const m = loadVariant(undefined);
+    expect(m.IS_PREVIEW).toBe(true);
+    expect(m.IS_PRODUCTION).toBe(false);
+  });
+
+  it('treats an unrecognised value as preview rather than production', () => {
+    expect(loadVariant('staging').IS_PRODUCTION).toBe(false);
+  });
+});
+
+describe('debug controls are gated in source', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'app/index.tsx'), 'utf8');
+
+  it('imports the preview flag', () => {
+    expect(src).toMatch(/IS_PREVIEW/);
+  });
+
+  it('gates the level skip buttons on IS_PREVIEW', () => {
+    // Locate the skipToLevel controls and require a gate before them.
+    expect(src).toMatch(/IS_PREVIEW\s*&&[\s\S]{0,400}skipToLevel/);
+  });
+
+  it('gates the OTA version string on IS_PREVIEW', () => {
+    expect(src).toMatch(/IS_PREVIEW\s*&&[\s\S]{0,200}OTA_TAG/);
+  });
+
+  it('has no skipToLevel call site outside the preview gate', () => {
+    // Guards against someone later adding a second debug control elsewhere in
+    // the file. Line-based rather than regex-block-based: matching a balanced
+    // JSX subtree with a regex is brittle and would silently pass.
+    const lines = src.split('\n');
+    const gateLine = lines.findIndex((l) => /IS_PREVIEW\s*&&\s*\(/.test(l));
+    expect(gateLine).toBeGreaterThan(-1);
+
+    // The gated block ends at the first line whose indentation returns to the
+    // gate's level and which closes the expression.
+    const gateIndent = lines[gateLine].search(/\S/);
+    let endLine = lines.length - 1;
+    for (let i = gateLine + 1; i < lines.length; i++) {
+      const indent = lines[i].search(/\S/);
+      if (indent === gateIndent && /^\s*\)\}/.test(lines[i])) {
+        endLine = i;
+        break;
+      }
+    }
+
+    const callLines = lines
+      .map((l, i) => ({ l, i }))
+      .filter(({ l }) => /skipToLevel\(/.test(l))
+      .map(({ i }) => i);
+
+    expect(callLines.length).toBeGreaterThan(0);
+    for (const i of callLines) {
+      expect(i).toBeGreaterThan(gateLine);
+      expect(i).toBeLessThan(endLine);
+    }
+  });
+});

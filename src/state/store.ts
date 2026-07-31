@@ -253,9 +253,37 @@ export const selectIsFull = (s: GameState) =>
     ? s.remote.completed
     : isVesselFull(s.inCount, s.config.requiredCount);
 
-/** Fill numbers for the HUD — server-authoritative when available. */
-export const selectFill = (s: GameState) => ({
-  current: s.remote ? s.remote.marbleCount : s.inCount,
-  required: s.remote ? s.remote.requiredCount : s.config.requiredCount,
-  online: s.online,
-});
+/**
+ * Fill numbers for the HUD — server-authoritative when available.
+ *
+ * MEMOIZED ON PURPOSE. Zustand v5 compares selector results with `Object.is`
+ * and dropped v4's optional equality-fn argument. A selector returning a fresh
+ * object literal is never `Object.is`-equal to its previous result, so every
+ * render schedules another render: "Maximum update depth exceeded", which
+ * hard-crashed the shipped app inside GameScreen.
+ *
+ * Caching the last input tuple keeps the reference stable while state is
+ * unchanged, and returns a new object only when a value actually changes.
+ * See tests/selectorStability.test.ts.
+ */
+type Fill = { current: number; required: number; online: boolean };
+
+let fillCache: Fill | null = null;
+
+export const selectFill = (s: GameState): Fill => {
+  const current = s.remote ? s.remote.marbleCount : s.inCount;
+  const required = s.remote ? s.remote.requiredCount : s.config.requiredCount;
+  const online = s.online;
+
+  if (
+    fillCache !== null &&
+    fillCache.current === current &&
+    fillCache.required === required &&
+    fillCache.online === online
+  ) {
+    return fillCache;
+  }
+
+  fillCache = { current, required, online };
+  return fillCache;
+};

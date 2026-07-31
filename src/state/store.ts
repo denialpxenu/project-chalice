@@ -197,13 +197,21 @@ export const useGameStore = create<GameState>((set, get) => ({
       set({ online: false });
       return () => {};
     }
-    await ensureAnonSession();
-    const current = await fetchCurrentVessel();
-    if (current) {
-      get().applyRemote(current);
+    // Any failure here must degrade to solo play, never crash. This runs on the
+    // transition into the game screen, so an unhandled rejection would take the
+    // app down at exactly the moment the player pressed Begin.
+    try {
+      await ensureAnonSession();
+      const current = await fetchCurrentVessel();
+      if (current) {
+        get().applyRemote(current);
+      }
+      return subscribeVessel((v) => get().applyRemote(v));
+    } catch (e) {
+      console.warn('[net] connect failed, running solo:', e);
+      set({ online: false });
+      return () => {};
     }
-    const unsub = subscribeVessel((v) => get().applyRemote(v));
-    return unsub;
   },
 
   dropMarble: async () => {
@@ -212,9 +220,14 @@ export const useGameStore = create<GameState>((set, get) => ({
     get().spawnMarble();
 
     if (!isMultiplayerConfigured()) return;
-    const result = await contributeMarble(1);
-    if (result) {
-      get().applyRemote(result);
+    try {
+      const result = await contributeMarble(1);
+      if (result) {
+        get().applyRemote(result);
+      }
+    } catch (e) {
+      // Tap already spawned locally; a failed sync must not break gameplay.
+      console.warn('[net] contribute failed:', e);
     }
   },
 

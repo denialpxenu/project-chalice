@@ -1,5 +1,4 @@
 import 'react-native-url-polyfill/auto';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import Constants from 'expo-constants';
 import type { RemoteVessel } from './sync';
@@ -12,8 +11,13 @@ import type { RemoteVessel } from './sync';
  * - `react-native-url-polyfill/auto` MUST be imported before supabase-js.
  *   supabase-js uses the WHATWG URL API, which RN's Hermes engine does not
  *   fully implement; without the polyfill realtime URL construction throws.
- * - Auth persistence needs AsyncStorage explicitly — the default is
- *   localStorage, which does not exist in RN.
+ * - Auth persistence uses an IN-MEMORY store, deliberately. supabase-js defaults
+ *   to localStorage (absent in RN); the usual fix is AsyncStorage, but that is a
+ *   NATIVE module imported at module scope in the app's entry graph. If it fails
+ *   to resolve for any reason the app hard-crashes on launch before rendering a
+ *   single frame — and a native dependency cannot be repaired over OTA.
+ *   The only thing we lose is anon-session persistence across restarts, which
+ *   costs attribution continuity and nothing else. Not worth a launch-crash risk.
  * - `detectSessionInUrl: false` — that is an OAuth-redirect browser concern and
  *   throws on RN where there is no window.location.
  *
@@ -37,20 +41,47 @@ const SUPABASE_ANON_KEY =
 export const isMultiplayerConfigured = (): boolean =>
   SUPABASE_URL.length > 0 && SUPABASE_ANON_KEY.length > 0;
 
+/**
+ * Minimal in-memory Storage shim for supabase-js auth.
+ * Pure JS — no native module, cannot fail at import time.
+ */
+const memoryStorage = (() => {
+  const map = new Map<string, string>();
+  return {
+    getItem: async (key: string): Promise<string | null> => map.get(key) ?? null,
+    setItem: async (key: string, value: string): Promise<void> => {
+      map.set(key, value);
+    },
+    removeItem: async (key: string): Promise<void> => {
+      map.delete(key);
+    },
+  };
+})();
+
 let client: SupabaseClient | null = null;
 
+/** Set once createClient has thrown, so we stop retrying every call. */
+let clientFailed = false;
+
 export const getSupabase = (): SupabaseClient | null => {
-  if (!isMultiplayerConfigured()) return null;
+  if (!isMultiplayerConfigured() || clientFailed) return null;
   if (client) return client;
-  client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    auth: {
-      storage: AsyncStorage,
-      autoRefreshToken: true,
-      persistSession: true,
-      detectSessionInUrl: false,
-    },
-    realtime: { params: { eventsPerSecond: 5 } },
-  });
+  try {
+    client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: {
+        storage: memoryStorage,
+        autoRefreshToken: true,
+        persistSession: true,
+        detectSessionInUrl: false,
+      },
+      realtime: { params: { eventsPerSecond: 5 } },
+    });
+  } catch (e) {
+    // Never let client construction crash the app — degrade to solo play.
+    console.warn('[net] supabase client unavailable, running solo:', e);
+    clientFailed = true;
+    return null;
+  }
   return client;
 };
 

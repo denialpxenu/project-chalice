@@ -121,6 +121,18 @@ type GameState = {
   dropMarble: () => Promise<void>;
   /** Spawn local bodies to catch up to the authoritative count. */
   reconcile: () => void;
+
+  /**
+   * True when the player has navigated to a level that is NOT the server's
+   * current level (debug +/- buttons, or visiting to look around). While set, the
+   * server must not spawn marbles here or move the player, or the client fights
+   * the player's intent — see tests/levelSkipIsolation.test.ts.
+   */
+  localOverride: boolean;
+  /** Preview a specific level locally without leaving the shared vessel. */
+  skipToLevel: (level: number) => void;
+  /** Drop the local preview and snap back to the server's level. */
+  rejoinServer: () => void;
 };
 
 const initialLevel = 1;
@@ -294,7 +306,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     const merged = mergeRemoteCount(base, incoming);
 
     // A level change rebuilds the physics world and clears local bodies.
-    if (merged.level !== get().level) {
+    // NOT while the player is previewing another level locally: dropMarble's RPC
+    // reply carries the SERVER's level, and following it here teleported the
+    // player back the moment they pressed DROP.
+    if (merged.level !== get().level && !get().localOverride) {
       get().initLevel(merged.level);
     }
     set({ remote: merged, online: true });
@@ -341,11 +356,33 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   reconcile: () => {
-    const { remote, marbleBodies } = get();
+    const { remote, marbleBodies, level, localOverride } = get();
     if (!remote) return;
+    // Previewing a different level: the server's count belongs to a different
+    // vessel. Spawning it here made marbles appear without pressing DROP.
+    if (localOverride || remote.level !== level) return;
     const toSpawn = reconcileLocalSpawns(remote.marbleCount, marbleBodies.length);
     for (let i = 0; i < toSpawn; i++) {
       get().spawnMarble();
+    }
+  },
+
+  localOverride: false,
+
+  skipToLevel: (level: number) => {
+    const target = Math.max(1, Math.round(level));
+    const serverLevel = get().remote?.level;
+    get().initLevel(target);
+    // Only an override if it actually differs from the server. Landing back on
+    // the server's level (or being offline) is a normal join, not a preview.
+    set({ localOverride: serverLevel !== undefined && target !== serverLevel });
+  },
+
+  rejoinServer: () => {
+    const serverLevel = get().remote?.level;
+    set({ localOverride: false });
+    if (serverLevel !== undefined && serverLevel !== get().level) {
+      get().initLevel(serverLevel);
     }
   },
 }));

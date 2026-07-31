@@ -6,7 +6,7 @@ import { Splash } from '../src/components/Splash';
 import { useGameStore, selectIsFull, selectFill } from '../src/state/store';
 
 // Version line for OTA verification — shown in HUD.
-const OTA_TAG = 'v0.6.5+horizon';
+const OTA_TAG = 'v0.7.0+preview';
 
 // Zoom is a MULTIPLIER on the auto-fit distance, not an absolute distance, so
 // framing stays correct as the vessel grows each level.
@@ -26,6 +26,9 @@ export default function GameScreen() {
   const config = useGameStore((s) => s.config);
   const totalSpawned = useGameStore((s) => s.totalSpawned);
   const initLevel = useGameStore((s) => s.initLevel);
+  const skipToLevel = useGameStore((s) => s.skipToLevel);
+  const rejoinServer = useGameStore((s) => s.rejoinServer);
+  const localOverride = useGameStore((s) => s.localOverride);
   const dropMarble = useGameStore((s) => s.dropMarble);
   const connect = useGameStore((s) => s.connect);
   const reconcile = useGameStore((s) => s.reconcile);
@@ -120,6 +123,18 @@ export default function GameScreen() {
           <Text style={styles.levelTarget}>· {fill.current}/{fill.required}</Text>
         </View>
 
+        {/* Preview indicator. Without this, a locally-previewed level is visually
+            identical to the real shared vessel, which reads as a sync bug. */}
+        {localOverride && (
+          <TouchableOpacity
+            style={styles.previewPill}
+            onPress={() => rejoinServer()}
+            accessibilityLabel="Return to shared vessel"
+          >
+            <Text style={styles.previewText}>PREVIEW · TAP TO REJOIN</Text>
+          </TouchableOpacity>
+        )}
+
         <View pointerEvents="auto">
           <TouchableOpacity
             style={styles.spawnBtn}
@@ -135,13 +150,13 @@ export default function GameScreen() {
         <View pointerEvents="auto" style={{ flexDirection: 'row', gap: 8 }}>
           <TouchableOpacity
             style={styles.smallBtn}
-            onPress={() => initLevel(Math.max(1, level - 1))}
+            onPress={() => skipToLevel(Math.max(1, level - 1))}
           >
             <Text style={styles.smallBtnText}>−</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.smallBtn}
-            onPress={() => initLevel(level + 1)}
+            onPress={() => skipToLevel(level + 1)}
           >
             <Text style={styles.smallBtnText}>+</Text>
           </TouchableOpacity>
@@ -153,6 +168,21 @@ export default function GameScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#0B1220' },
+  previewPill: {
+    position: 'absolute',
+    bottom: 64,
+    alignSelf: 'center',
+    backgroundColor: 'rgba(234,179,8,0.92)',
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  previewText: {
+    color: '#1A1206',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+  },
   topRow: {
     position: 'absolute',
     left: 16,

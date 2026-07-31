@@ -142,13 +142,48 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   spawnMarble: () => {
     const { world, volume, marbleBodies, totalSpawned, marbleRadius } = get();
-    // Slight horizontal jitter so they don't tower perfectly straight
-    const jitter = () => (Math.random() - 0.5) * Math.min(0.15, volume.rimRadius * 0.3);
-    const body = createMarbleBody(world, {
-      x: jitter(),
-      y: volume.bottomY + volume.height + 0.6 + (totalSpawned % 4) * marbleRadius * 2,
-      z: jitter(),
-    }, marbleRadius);
+
+    /**
+     * SPAWN PLACEMENT — must tolerate BULK spawning.
+     *
+     * The old version placed every marble at x,z ≈ 0 with ±0.075 jitter across
+     * only 4 stacked height slots (`totalSpawned % 4`). One tap at a time was
+     * fine, but reconcile() catches up to the shared count by spawning dozens of
+     * bodies within a few frames — all essentially at the same point. cannon-es
+     * resolves that interpenetration by ejecting bodies at enormous velocity, so
+     * they flew out of the vessel: a physics test measured only 2 of 102 marbles
+     * retained, with 79 outside the rim. On device the HUD read 102/127 while
+     * four marbles sat in the cup.
+     *
+     * Fix: distribute over a golden-angle spiral across the interior cross
+     * section, and give each successive marble its own height slot so a batch
+     * arrives as a loose vertical column of separated positions rather than a
+     * single overlapping pile.
+     */
+    const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+    const n = totalSpawned;
+
+    // Keep marbles clear of the wall so they drop cleanly into the interior.
+    const maxOffset = Math.max(0, volume.rimRadius - marbleRadius * 1.6);
+    // sqrt distributes points evenly by AREA rather than clustering at the centre.
+    const spiralRadius = maxOffset * Math.sqrt((n % 24) / 24);
+    const angle = n * GOLDEN_ANGLE;
+
+    // Each marble gets its own vertical slot; slots wrap every 24 so the drop
+    // height stays sane, by which point earlier marbles have already fallen.
+    const slot = n % 24;
+    const spawnY =
+      volume.bottomY + volume.height + 0.6 + slot * marbleRadius * 2.2;
+
+    const body = createMarbleBody(
+      world,
+      {
+        x: Math.cos(angle) * spiralRadius,
+        y: spawnY,
+        z: Math.sin(angle) * spiralRadius,
+      },
+      marbleRadius
+    );
     // Tiny initial downward bias so they don't float on spawn
     body.velocity.set(0, -0.5, 0);
     set({
@@ -158,8 +193,57 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   step: (dt: number) => {
-    const { world, marbleBodies, volume } = get();
+    const { world, marbleBodies, volume, marbleRadius } = get();
     world.step(1 / 60, dt, 3);
+
+    /**
+     * VELOCITY CLAMP + CONTAINMENT.
+     *
+     * Two failure modes this guards against, both measured in
+     * tests/bulkSpawn.test.ts:
+     *
+     * 1. Solver ejection. A bulk catch-up spawn creates a dense column of
+     *    marbles; cannon-es resolves residual interpenetration by throwing
+     *    bodies out at very high speed. Clamping speed each step bleeds that
+     *    energy off before a marble can clear the rim.
+     * 2. Tunneling. WALL_THICKNESS is a fixed 0.5 world units while marble
+     *    radius shrinks with level, so at deep levels a fast marble can pass
+     *    through a wall between steps. The clamp keeps per-step travel well
+     *    under wall thickness.
+     *
+     * A marble that has escaped anyway is teleported back inside rather than
+     * deleted: deleting would desync the local body count from the authoritative
+     * server count, and reconcile() would immediately respawn it in a loop.
+     */
+    const MAX_SPEED = 14;
+    const wallLimit = volume.rimRadius - marbleRadius;
+    const floorY = volume.bottomY + marbleRadius;
+    const ceilingY = volume.bottomY + volume.height + volume.height * 2 + 2;
+
+    for (const b of marbleBodies) {
+      const v = b.velocity;
+      const speed = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+      if (speed > MAX_SPEED) {
+        const k = MAX_SPEED / speed;
+        v.set(v.x * k, v.y * k, v.z * k);
+      }
+
+      const p = b.position;
+      const radial = Math.hypot(p.x, p.z);
+
+      // Escaped sideways through a wall, or fell through the base.
+      if (radial > wallLimit || p.y < volume.bottomY - marbleRadius * 2) {
+        const scale = radial > 0.0001 ? (wallLimit * 0.85) / radial : 0;
+        p.set(p.x * scale, Math.max(p.y, floorY), p.z * scale);
+        b.velocity.set(0, -0.5, 0);
+        b.angularVelocity.set(0, 0, 0);
+      } else if (p.y > ceilingY) {
+        // Launched straight up out of the opening.
+        p.set(p.x * 0.5, ceilingY, p.z * 0.5);
+        b.velocity.set(0, -1, 0);
+      }
+    }
+
     // Recompute in-chalice count from current body positions
     const inCount = countInChalice(
       marbleBodies.map((b) => ({

@@ -80,11 +80,26 @@ export const ensureAnonSession = async (): Promise<string | null> => {
   }
 };
 
-/** Row shape returned by the vessels table / realtime payloads. */
+/** Row shape from the vessels table / realtime payloads. */
 type VesselRow = {
   level: number;
   marble_count: number;
   required_count: number;
+};
+
+/**
+ * Row shape from contribute_marble().
+ *
+ * The OUT parameters are prefixed `out_` on purpose: plpgsql keeps OUT params in
+ * scope for the whole function body, so an OUT param named `level` made
+ * `ON CONFLICT (level)` ambiguous and raised 42702 on the completion path.
+ * See supabase/migrations/0002_fix_ambiguous_level.sql.
+ */
+type ContributeRow = {
+  out_level: number;
+  out_marble_count: number;
+  out_required_count: number;
+  out_completed: boolean;
 };
 
 const toRemote = (row: VesselRow): RemoteVessel => ({
@@ -124,11 +139,14 @@ export const contributeMarble = async (
     console.warn('[net] contribute_marble failed:', error.message);
     return null;
   }
-  const row = (Array.isArray(data) ? data[0] : data) as
-    | (VesselRow & { completed: boolean })
-    | null;
+  const row = (Array.isArray(data) ? data[0] : data) as ContributeRow | null;
   if (!row) return null;
-  return { ...toRemote(row), completed: row.completed };
+  return {
+    level: row.out_level,
+    marbleCount: row.out_marble_count,
+    requiredCount: row.out_required_count,
+    completed: row.out_completed,
+  };
 };
 
 /**

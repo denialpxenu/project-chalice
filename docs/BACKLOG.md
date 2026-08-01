@@ -28,6 +28,56 @@ neither completed nor been guessed on.
 Still open (non-blocking): token pack pricing/sizes, skin prices in tokens.
 Guesses remain PRIVATE and the picker is SKIPPABLE, as assumed.
 
+### Static fill + capacity model — SHIPPED 2026-08-01
+
+Reported symptom: "still seeing delay in dropping all the marbles". Measured all
+three layers before changing anything.
+
+**Backend was never the bottleneck.** `contribute_marble` p50 is 49 ms (mean 65 ms)
+over 25 sequential calls; a 1.5 taps/s human leaves 667 ms, so the RPC uses ~10% of
+the gap. Sustains ~15 marbles/s from one device, ~63 parallel. `p_amount` batching
+is 24.7x faster (377/s in one call) if ever needed. See
+`scripts/probe_contribute_latency.js`.
+
+**Graphics were not the bottleneck either**, and shrinking objects would not have
+helped: marbles already render as a single `InstancedMesh`, so segment count is
+nearly free. Solver iterations are also a non-lever — 4 iters 8.25 ms vs 10 iters
+7.86 ms at 341 bodies.
+
+**Physics body count was the cost**, measured at 21.13 ms/step for 900 bodies
+against a 16.7 ms budget. Worse, the `maxBodies` cap silently swallowed taps: at
+level 20 the low tier could show 10% of a 4,052 target, so the glass looked nearly
+EMPTY while the HUD read nearly full — the same class of defect as the old `96/127`
+mismatch, expressed visually.
+
+Fixed by `src/game/staticFill.ts` + `src/render/SettledFill.tsx`: marbles near the
+surface stay simulated, the settled mass below is drawn as volume. Cost is now
+FLAT — 11.5 ms/step at level 8 and at level 50 (48,097 marbles) alike; low tier
+2.3 ms. Per-tier `surfaceBodies` (240/120) is the binding ceiling; `maxBodies` is
+now an absolute backstop.
+
+Two bugs found while building it:
+
+1. **The graphics toggle did nothing.** `SettingsMenu` trimmed to `maxBodies` (400)
+   while the spawn path capped at 120, so flipping to reduced graphics released
+   zero bodies — at exactly the moment a frame-starved player reaches for it.
+2. **The capacity model described a vessel that was never built.**
+   `interiorVolume()` computed a tapered frustum (`BOTTOM_RADIUS_RATIO` 0.62) while
+   `store.ts` builds a cylinder, because the cannon wall is cylindrical. The real
+   interior is 1.322x larger, so marbles were ~10% too small and completed levels
+   sat at ~54% fill instead of `TARGET_FILL_RATIO` 0.72. That also invalidated
+   migration 0003's rim-headroom justification for the ±12% guess jitter (it was
+   ~61% → ~68%, not ~72% → ~81%). Now 72.0%, and 80.6% at max jitter.
+   `INTERIOR_INSET` now lives in `leveling.ts` and is imported by `store.ts` so the
+   two cannot drift again. Client-only — marble radius appears nowhere in SQL, and
+   server targets were verified byte-identical over HTTP.
+
+Process note worth keeping: the first version of the 72% assertion divided by
+`interiorVolume()`, the same function `getMarbleRadius` derives from, so it read
+0.72 **by construction** and stayed green when the model was reverted to the buggy
+frustum. Sabotage-testing caught it. It now recomputes the cylinder from shipped
+config values, and reverting `interiorVolume()` fails 4 tests.
+
 ### B1. Remove the marble tracker — SHIPPED 2026-08-01
 
 Resolved differently, and more urgently, than originally specified. The target was

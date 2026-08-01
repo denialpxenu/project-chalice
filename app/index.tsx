@@ -10,7 +10,7 @@ import { play as playSound } from '../src/audio/sound';
 import { IS_PREVIEW } from '../src/config/variant';
 
 // Version line for OTA verification — shown in HUD.
-const OTA_TAG = 'v0.8.1+lowfix';
+const OTA_TAG = 'v0.8.2+tapfix';
 
 // Zoom is a MULTIPLIER on the auto-fit distance, not an absolute distance, so
 // framing stays correct as the vessel grows each level.

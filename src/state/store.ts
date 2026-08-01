@@ -121,7 +121,12 @@ type GameState = {
 
   // Actions
   initLevel: (level: number) => void;
-  spawnMarble: () => void;
+  /**
+   * `bulk: true` is for reconcile() catch-up, which spawns many bodies in a few
+   * frames and needs them vertically separated to avoid cannon-es ejecting them.
+   * Omit it for tap-driven spawns, which need constant low latency instead.
+   */
+  spawnMarble: (opts?: { bulk?: boolean }) => void;
   step: (dt: number) => void;
   reset: () => void;
 
@@ -197,7 +202,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
   },
 
-  spawnMarble: () => {
+  spawnMarble: (opts?: { bulk?: boolean }) => {
     const { world, volume, marbleBodies, totalSpawned, marbleRadius } = get();
 
     /**
@@ -219,21 +224,36 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     /**
-     * SPAWN PLACEMENT — must tolerate BULK spawning.
+     * SPAWN PLACEMENT — interactive taps and bulk catch-up need OPPOSITE things.
      *
-     * The old version placed every marble at x,z ≈ 0 with ±0.075 jitter across
-     * only 4 stacked height slots (`totalSpawned % 4`). One tap at a time was
-     * fine, but reconcile() catches up to the shared count by spawning dozens of
-     * bodies within a few frames — all essentially at the same point. cannon-es
-     * resolves that interpenetration by ejecting bodies at enormous velocity, so
-     * they flew out of the vessel: a physics test measured only 2 of 102 marbles
-     * retained, with 79 outside the rim. On device the HUD read 102/127 while
-     * four marbles sat in the cup.
+     * BULK (`bulk: true`, from reconcile()): dozens of bodies appear within a few
+     * frames to catch up to the shared count. An older version placed them all at
+     * x,z ~ 0 with +/-0.075 jitter across only 4 stacked height slots; cannon-es
+     * resolved the interpenetration by ejecting bodies at enormous velocity, so
+     * they flew out of the vessel. A physics test measured only 2 of 102 marbles
+     * retained, with 79 outside the rim, while the HUD read 102/127. Bulk spawns
+     * therefore NEED a tall ladder of separated heights.
      *
-     * Fix: distribute over a golden-angle spiral across the interior cross
-     * section, and give each successive marble its own height slot so a batch
-     * arrives as a loose vertical column of separated positions rather than a
-     * single overlapping pile.
+     * INTERACTIVE (default): one marble per tap, arriving no faster than a human
+     * can press. There is no interpenetration to avoid, and the tall ladder is
+     * actively harmful — it was the cause of the reported
+     * "marbles queue up and then drop in bunches":
+     *
+     *   - Height was `0.6 + (totalSpawned % 24) * radius * 2.2`, so at radius
+     *     0.18 slot 23 sat 9.7 units above the rim versus 0.6 for slot 0.
+     *   - Tap latency therefore RAMPED from ~300ms to ~1356ms over 24 taps, then
+     *     snapped back to 300ms when the counter wrapped.
+     *   - At the wrap, the marble from tap 24 (slot 0, low) landed BEFORE the one
+     *     from tap 23 (slot 23, high) at every realistic tap cadence, so drops
+     *     arrived out of order and visually clumped.
+     *
+     * Interactive spawns now use a single low, constant height, giving uniform
+     * ~300ms latency. The horizontal golden-angle spiral is kept for BOTH paths:
+     * it costs nothing, still separates simultaneous arrivals, and stops taps
+     * landing on exactly the same spot.
+     *
+     * See tests/tapResponsiveness.test.ts and tests/bulkSpawn.test.ts — the two
+     * requirements are asserted separately and pull in opposite directions.
      */
     const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
     const n = totalSpawned;
@@ -244,11 +264,16 @@ export const useGameStore = create<GameState>((set, get) => ({
     const spiralRadius = maxOffset * Math.sqrt((n % 24) / 24);
     const angle = n * GOLDEN_ANGLE;
 
-    // Each marble gets its own vertical slot; slots wrap every 24 so the drop
-    // height stays sane, by which point earlier marbles have already fallen.
-    const slot = n % 24;
-    const spawnY =
-      volume.bottomY + volume.height + 0.6 + slot * marbleRadius * 2.2;
+    /**
+     * Bulk: own vertical slot per marble, wrapping every 24 so drop height stays
+     * sane (earlier marbles have fallen by then).
+     * Interactive: fixed low height -> constant, snappy latency.
+     */
+    const INTERACTIVE_CLEARANCE = 0.6;
+    const spawnY = opts?.bulk
+      ? volume.bottomY + volume.height + INTERACTIVE_CLEARANCE +
+        (n % 24) * marbleRadius * 2.2
+      : volume.bottomY + volume.height + INTERACTIVE_CLEARANCE;
 
     const body = createMarbleBody(
       world,
@@ -406,7 +431,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (marbleBodies.length >= activeBodyCap()) return;
     const toSpawn = reconcileLocalSpawns(remote.marbleCount, marbleBodies.length);
     for (let i = 0; i < toSpawn; i++) {
-      get().spawnMarble();
+      // bulk: these land within a few frames of each other, so they need the
+      // separated height ladder or cannon-es ejects them out of the vessel.
+      get().spawnMarble({ bulk: true });
     }
   },
 

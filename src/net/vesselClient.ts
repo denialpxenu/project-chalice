@@ -139,6 +139,8 @@ type VesselRow = {
   level: number;
   marble_count: number;
   required_count: number;
+  /** Added in 0003. Optional: realtime payloads from older rows may omit it. */
+  world_id?: number | null;
 };
 
 /**
@@ -154,6 +156,8 @@ type ContributeRow = {
   out_marble_count: number;
   out_required_count: number;
   out_completed: boolean;
+  /** Added in 0003 so the client can request the guess reveal for this vessel. */
+  out_vessel_id: number;
 };
 
 const toRemote = (row: VesselRow): RemoteVessel => ({
@@ -162,11 +166,22 @@ const toRemote = (row: VesselRow): RemoteVessel => ({
   requiredCount: row.required_count,
 });
 
-/** Fetch the active generation, creating it server-side if needed. */
-export const fetchCurrentVessel = async (): Promise<RemoteVessel | null> => {
+/**
+ * Fetch the active generation, creating it server-side if needed.
+ *
+ * `worldId` is optional: omitting it resolves to the legacy world GEN00001, which
+ * is what every client did before migration 0003. Passing null explicitly is the
+ * same as omitting -- the SQL default handles it -- so callers that have not yet
+ * joined a world need no special case.
+ */
+export const fetchCurrentVessel = async (
+  worldId?: number | null,
+): Promise<RemoteVessel | null> => {
   const sb = getSupabase();
   if (!sb) return null;
-  const { data, error } = await sb.rpc('current_vessel');
+  const { data, error } = await sb.rpc('current_vessel', {
+    p_world_id: worldId ?? null,
+  });
   if (error) {
     console.warn('[net] current_vessel failed:', error.message);
     return null;
@@ -177,7 +192,11 @@ export const fetchCurrentVessel = async (): Promise<RemoteVessel | null> => {
   return row ? toRemote(row) : null;
 };
 
-export type ContributeResult = RemoteVessel & { completed: boolean };
+export type ContributeResult = RemoteVessel & {
+  completed: boolean;
+  /** The vessel row that was contributed to; used to fetch the guess reveal. */
+  vesselId: number;
+};
 
 /**
  * Contribute marbles to the shared vessel.
@@ -185,10 +204,14 @@ export type ContributeResult = RemoteVessel & { completed: boolean };
  */
 export const contributeMarble = async (
   amount = 1,
+  worldId?: number | null,
 ): Promise<ContributeResult | null> => {
   const sb = getSupabase();
   if (!sb) return null;
-  const { data, error } = await sb.rpc('contribute_marble', { p_amount: amount });
+  const { data, error } = await sb.rpc('contribute_marble', {
+    p_amount: amount,
+    p_world_id: worldId ?? null,
+  });
   if (error) {
     console.warn('[net] contribute_marble failed:', error.message);
     return null;
@@ -200,28 +223,52 @@ export const contributeMarble = async (
     marbleCount: row.out_marble_count,
     requiredCount: row.out_required_count,
     completed: row.out_completed,
+    vesselId: row.out_vessel_id,
   };
 };
 
 /**
  * Subscribe to live vessel updates.
  * Returns an unsubscribe function; safe to call when multiplayer is unconfigured.
+ *
+ * MUST BE FILTERED BY WORLD. Before migration 0003 there was exactly one vessel
+ * lineage, so an unfiltered subscription to `vessels` was correct. Now that many
+ * worlds share the table, an unfiltered listener would apply OTHER worlds'
+ * counts to this player's vessel -- the fill bar would jump around driven by
+ * strangers in unrelated vessels. The server-side filter also avoids waking every
+ * client on every write.
+ *
+ * `worldId` omitted falls back to an unfiltered subscription, which is only
+ * correct while the legacy world is the sole occupant. Pass it once joined.
  */
 export const subscribeVessel = (
   onChange: (v: RemoteVessel) => void,
+  worldId?: number | null,
 ): (() => void) => {
   const sb = getSupabase();
   if (!sb) return () => {};
 
   const channel = sb
-    .channel('vessels-live')
+    .channel(worldId != null ? `vessels-live-${worldId}` : 'vessels-live')
     .on(
       'postgres_changes',
-      { event: '*', schema: 'public', table: 'vessels' },
+      {
+        event: '*',
+        schema: 'public',
+        table: 'vessels',
+        ...(worldId != null ? { filter: `world_id=eq.${worldId}` } : {}),
+      },
       (payload) => {
         const row = payload.new as VesselRow | undefined;
         // DELETEs and completion-only updates carry no usable count.
         if (!row || typeof row.marble_count !== 'number') return;
+        /**
+         * Defence in depth: the server filter should make this impossible, but a
+         * mismatched row here would silently corrupt the local count, so drop it.
+         */
+        if (worldId != null && row.world_id != null && row.world_id !== worldId) {
+          return;
+        }
         onChange(toRemote(row));
       },
     )
@@ -230,4 +277,236 @@ export const subscribeVessel = (
   return () => {
     void sb.removeChannel(channel);
   };
+};
+
+// ---------------------------------------------------------------------------
+// Worlds — create, join, browse
+// ---------------------------------------------------------------------------
+
+/**
+ * Create a new shared vessel.
+ *
+ * The share code and owner token are minted CLIENT-side (see worldMembership.ts)
+ * because code generation screens for profanity and excludes ambiguous glyphs,
+ * neither of which is reasonable in plpgsql. The token is transmitted once and
+ * stored server-side only as a SHA-256 hash, so it can never be recovered -- the
+ * caller MUST persist it before relying on ownership.
+ *
+ * Returns the new world id, or null on failure. A duplicate share code surfaces
+ * as a unique-violation error; the caller should retry with a fresh code.
+ */
+export const createWorldRpc = async (args: {
+  shareCode: string;
+  ownerToken: string;
+  displayName?: string | null;
+  isPublic?: boolean;
+}): Promise<number | null> => {
+  const sb = getSupabase();
+  if (!sb) return null;
+  const { data, error } = await sb.rpc('create_world', {
+    p_share_code: args.shareCode,
+    p_owner_token: args.ownerToken,
+    p_display_name: args.displayName ?? null,
+    p_is_public: args.isPublic ?? false,
+  });
+  if (error) {
+    console.warn('[net] create_world failed:', error.message);
+    return null;
+  }
+  return typeof data === 'number' ? data : null;
+};
+
+/** Distinguishes "no such code" from a transport failure, which need different UI. */
+export type JoinOutcome =
+  | { ok: true; worldId: number }
+  | { ok: false; reason: 'not_found' | 'offline' | 'error'; message?: string };
+
+/**
+ * Resolve a share code to a world id.
+ *
+ * The RPC is SECURITY DEFINER so a non-public world is reachable by code without
+ * exposing the whole table through RLS.
+ */
+export const joinWorldRpc = async (shareCode: string): Promise<JoinOutcome> => {
+  const sb = getSupabase();
+  if (!sb) return { ok: false, reason: 'offline' };
+  const { data, error } = await sb.rpc('join_world', {
+    p_share_code: shareCode,
+  });
+  if (error) {
+    // The RPC raises 'no such vessel code' for an unknown code. Surfacing that as
+    // a distinct reason lets the UI say so instead of blaming the network.
+    if (/no such vessel code/i.test(error.message)) {
+      return { ok: false, reason: 'not_found' };
+    }
+    console.warn('[net] join_world failed:', error.message);
+    return { ok: false, reason: 'error', message: error.message };
+  }
+  if (typeof data !== 'number') return { ok: false, reason: 'error' };
+  return { ok: true, worldId: data };
+};
+
+export type PublicWorld = {
+  shareCode: string;
+  displayName: string | null;
+  level: number;
+  marbleCount: number;
+};
+
+/** Opt-in public vessel list. Empty array on any failure — this is a browse view. */
+export const fetchPublicWorlds = async (limit = 20): Promise<PublicWorld[]> => {
+  const sb = getSupabase();
+  if (!sb) return [];
+  const { data, error } = await sb.rpc('public_worlds', { p_limit: limit });
+  if (error) {
+    console.warn('[net] public_worlds failed:', error.message);
+    return [];
+  }
+  const rows = (Array.isArray(data) ? data : []) as Array<{
+    out_share_code: string;
+    out_display_name: string | null;
+    out_level: number;
+    out_marble_count: number;
+  }>;
+  return rows.map((r) => ({
+    shareCode: r.out_share_code,
+    displayName: r.out_display_name,
+    level: r.out_level,
+    marbleCount: r.out_marble_count,
+  }));
+};
+
+// ---------------------------------------------------------------------------
+// Guessing + tokens
+// ---------------------------------------------------------------------------
+
+export type GuessOption = { index: number; min: number; max: number };
+
+export type GuessOptions = {
+  level: number;
+  buckets: GuessOption[];
+  /** This player already guessed on this vessel; a guess is immutable. */
+  alreadyGuessed: boolean;
+  /** Guessing closes once the vessel is non-empty. */
+  open: boolean;
+};
+
+/**
+ * Fetch the bucket ladder for the upcoming level.
+ *
+ * Returns null when the level is not guessable — level 1 has no previous level to
+ * anchor the ladder on, and the RPC returns no rows in that case.
+ */
+export const fetchGuessOptions = async (
+  worldId?: number | null,
+): Promise<GuessOptions | null> => {
+  const sb = getSupabase();
+  if (!sb) return null;
+  const { data, error } = await sb.rpc('guess_options', {
+    p_world_id: worldId ?? null,
+  });
+  if (error) {
+    console.warn('[net] guess_options failed:', error.message);
+    return null;
+  }
+  const rows = (Array.isArray(data) ? data : []) as Array<{
+    out_level: number;
+    out_bucket_index: number;
+    out_bucket_min: number;
+    out_bucket_max: number;
+    out_already: boolean;
+    out_open: boolean;
+  }>;
+  if (rows.length === 0) return null;
+  return {
+    level: rows[0].out_level,
+    alreadyGuessed: rows[0].out_already,
+    open: rows[0].out_open,
+    buckets: rows
+      .map((r) => ({
+        index: r.out_bucket_index,
+        min: r.out_bucket_min,
+        max: r.out_bucket_max,
+      }))
+      // The RPC orders by index, but do not rely on wire order for something the
+      // UI renders positionally -- a reordered ladder would mislabel every bucket.
+      .sort((a, b) => a.index - b.index),
+  };
+};
+
+/**
+ * Place a guess. Resolves false when the server declined it — either a guess
+ * already exists (they are immutable) or the vessel is no longer empty.
+ */
+export const submitGuess = async (
+  bucketIndex: number,
+  worldId?: number | null,
+): Promise<boolean> => {
+  const sb = getSupabase();
+  if (!sb) return false;
+  const { data, error } = await sb.rpc('submit_guess', {
+    p_bucket_index: bucketIndex,
+    p_world_id: worldId ?? null,
+  });
+  if (error) {
+    console.warn('[net] submit_guess failed:', error.message);
+    return false;
+  }
+  const row = (Array.isArray(data) ? data[0] : data) as
+    | { out_accepted: boolean }
+    | null;
+  return row?.out_accepted === true;
+};
+
+export type GuessReveal = {
+  revealed: boolean;
+  actual: number | null;
+  guessedIndex: number | null;
+  actualIndex: number | null;
+  awarded: number | null;
+};
+
+/**
+ * The reveal, after a vessel completes.
+ *
+ * The RPC refuses to disclose required_count until completion — returning it
+ * earlier would hand the client the answer it is meant to be guessing.
+ */
+export const fetchGuessResult = async (
+  vesselId: number,
+): Promise<GuessReveal | null> => {
+  const sb = getSupabase();
+  if (!sb) return null;
+  const { data, error } = await sb.rpc('guess_result', { p_vessel_id: vesselId });
+  if (error) {
+    console.warn('[net] guess_result failed:', error.message);
+    return null;
+  }
+  const row = (Array.isArray(data) ? data[0] : data) as {
+    out_revealed: boolean;
+    out_actual: number | null;
+    out_guessed: number | null;
+    out_actual_idx: number | null;
+    out_awarded: number | null;
+  } | null;
+  if (!row) return null;
+  return {
+    revealed: row.out_revealed,
+    actual: row.out_actual,
+    guessedIndex: row.out_guessed,
+    actualIndex: row.out_actual_idx,
+    awarded: row.out_awarded,
+  };
+};
+
+/** Authoritative token balance. Null when unavailable, which is NOT zero. */
+export const fetchTokenBalance = async (): Promise<number | null> => {
+  const sb = getSupabase();
+  if (!sb) return null;
+  const { data, error } = await sb.rpc('my_tokens');
+  if (error) {
+    console.warn('[net] my_tokens failed:', error.message);
+    return null;
+  }
+  return typeof data === 'number' ? data : null;
 };

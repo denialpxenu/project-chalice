@@ -22,11 +22,14 @@ import type { RemoteVessel } from './sync';
  *   without it realtime URL construction throws.
  * - `@supabase/supabase-js` itself, which touches URL/fetch globals on import.
  *
- * Auth persistence uses an IN-MEMORY store, deliberately. supabase-js defaults to
- * localStorage (absent in RN); the usual fix is AsyncStorage, but that is a NATIVE
- * module and a native dependency cannot be repaired over OTA. The only thing lost
- * is anon-session persistence across restarts — attribution continuity, nothing
- * else. Not worth a launch-crash risk.
+ * Auth persistence uses DURABLE, CHUNKED SecureStore storage via
+ * `src/storage/sessionStore.ts`, lazily required inside getSupabase() like
+ * everything else here. It replaced an in-memory shim, which lost the anonymous
+ * user on every restart — unacceptable now that a user identity owns a token
+ * balance and a PGS link.
+ *
+ * The session is chunked because a PGS-linked session serializes to ~2830 bytes
+ * and SecureStore caps a value at 2048. See that module's header.
  *
  * `detectSessionInUrl: false` — an OAuth-redirect browser concern that throws on
  * RN where there is no window.location.
@@ -52,21 +55,11 @@ export const isMultiplayerConfigured = (): boolean =>
   SUPABASE_URL.length > 0 && SUPABASE_ANON_KEY.length > 0;
 
 /**
- * Minimal in-memory Storage shim for supabase-js auth.
- * Pure JS — no native module, cannot fail at import time.
+ * Durable auth storage. Static import is safe: `sessionStore` -> `kv` are both
+ * pure at module scope and only touch native modules inside lazy require()s at
+ * call time. `tests/entryGraphPurity.test.ts` enforces that.
  */
-const memoryStorage = (() => {
-  const map = new Map<string, string>();
-  return {
-    getItem: async (key: string): Promise<string | null> => map.get(key) ?? null,
-    setItem: async (key: string, value: string): Promise<void> => {
-      map.set(key, value);
-    },
-    removeItem: async (key: string): Promise<void> => {
-      map.delete(key);
-    },
-  };
-})();
+import { createSessionStorage, isSessionDurable } from '../storage/sessionStore';
 
 let client: SupabaseClient | null = null;
 
@@ -91,13 +84,21 @@ export const getSupabase = (): SupabaseClient | null => {
 
     client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
       auth: {
-        storage: memoryStorage,
+        storage: createSessionStorage(),
         autoRefreshToken: true,
         persistSession: true,
         detectSessionInUrl: false,
       },
       realtime: { params: { eventsPerSecond: 5 } },
     });
+
+    if (!isSessionDurable()) {
+      // Not fatal — the game plays fine and the user gets a fresh anonymous
+      // identity. But PGS linking MUST be gated on this, so make it visible.
+      console.warn(
+        '[net] secure storage unavailable; auth session will not survive restart',
+      );
+    }
   } catch (e) {
     // Never let client construction crash the app — degrade to solo play.
     console.warn('[net] supabase client unavailable, running solo:', e);

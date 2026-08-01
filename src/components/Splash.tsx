@@ -1,16 +1,35 @@
-import React from 'react';
-import { StyleSheet, View, Text, TouchableOpacity } from 'react-native';
+import React, { useState, useCallback, useEffect } from 'react';
+import {
+  StyleSheet,
+  View,
+  Text,
+  TouchableOpacity,
+  TextInput,
+  ActivityIndicator,
+  ScrollView,
+  Switch,
+} from 'react-native';
+import { createAndJoinWorld, joinWorldByCode } from '../game/worldActions';
+import { fetchPublicWorlds, type PublicWorld } from '../net/vesselClient';
+import { formatShareCode } from '../net/shareCode';
 
 /**
- * Splash screen — ported from Project Marbles' `!gameStarted` block so the two
- * apps share one template. Structure and style names are intentionally 1:1 with
- * project-marbles/app/index.tsx (splashRoot / splashTitle / splashSub /
- * startButton / startButtonText); only the palette differs.
+ * Splash screen — structure and style names stay 1:1 with Project Marbles'
+ * `!gameStarted` block (splashRoot / splashTitle / splashSub / startButton /
+ * startButtonText) so the two apps share one template. Only the palette differs.
  *
- * Palette is a desert daylight read: clear-sky blue backdrop, warm sand body
- * copy, amber call-to-action. Exposed as `Splash.PALETTE` so tests can assert
- * the hue relationships (sky blue-dominant, amber warm) rather than hardcoding
- * hex strings in two places.
+ * The entry actions live here rather than behind the settings gear on purpose:
+ * levels past 6 are unfinishable alone by design, so a player who never finds the
+ * join screen hits a wall and churns. Discoverability outranks splash purity.
+ *
+ * MODES
+ * -----
+ * 'home'   -> BEGIN (continue), NEW VESSEL, JOIN
+ * 'create' -> name + public/private choice, then create
+ * 'join'   -> type a code, or pick from the public list
+ *
+ * All network work is funnelled through worldActions.ts, which is unit-tested;
+ * this component only renders state and reports errors.
  */
 
 const PALETTE = {
@@ -27,10 +46,276 @@ const PALETTE = {
 } as const;
 
 export type SplashProps = {
+  /** Continue into whatever world is already joined. */
   onStart: () => void;
+  /**
+   * Called after a successful create/join, with the new world id. The caller
+   * reconnects the store to that world and enters the scene.
+   */
+  onEnterWorld?: (worldId: number) => void;
 };
 
-export function Splash({ onStart }: SplashProps) {
+type Mode = 'home' | 'create' | 'join';
+
+export function Splash({ onStart, onEnterWorld }: SplashProps) {
+  const [mode, setMode] = useState<Mode>('home');
+  /**
+   * Separate busy flags per action.
+   *
+   * A single shared `busy` was a real bug: entering join mode kicks off
+   * loadPublic(), and its `setBusy(false)` completes AFTER doJoinCode() has set
+   * busy=true — clobbering the in-flight state and, worse, racing the error
+   * message so a failed join silently showed nothing. Independent flags mean the
+   * background list fetch cannot interfere with the foreground action.
+   */
+  const [busy, setBusy] = useState(false);
+  const [listBusy, setListBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // create
+  const [vesselName, setVesselName] = useState('');
+  const [isPublic, setIsPublic] = useState(false);
+  const [createdCode, setCreatedCode] = useState<string | null>(null);
+  const [ownershipWarning, setOwnershipWarning] = useState(false);
+
+  // join
+  const [codeInput, setCodeInput] = useState('');
+  const [publicList, setPublicList] = useState<PublicWorld[] | null>(null);
+
+  const enter = useCallback(
+    (worldId: number) => {
+      if (onEnterWorld) onEnterWorld(worldId);
+      else onStart();
+    },
+    [onEnterWorld, onStart],
+  );
+
+  const doCreate = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    const res = await createAndJoinWorld({
+      displayName: vesselName.trim() || null,
+      isPublic,
+    });
+    setBusy(false);
+
+    if (!res.ok) {
+      // Each reason gets its own message: "try again" is useless when the real
+      // problem is that this build cannot generate secure randomness.
+      setError(
+        res.reason === 'no_secure_random'
+          ? 'Cannot create a vessel securely on this device.'
+          : res.reason === 'offline'
+            ? 'No connection. Try again when online.'
+            : res.reason === 'code_taken'
+              ? 'Could not reserve a code. Try again.'
+              : 'Something went wrong creating the vessel.',
+      );
+      return;
+    }
+
+    /**
+     * Show the code BEFORE entering the scene. It is the only way anyone else can
+     * reach this vessel, and the whole premise is that the player needs others.
+     * Dropping them straight into the game would bury it.
+     */
+    setCreatedCode(res.shareCode);
+    setOwnershipWarning(!res.ownershipDurable);
+  }, [vesselName, isPublic]);
+
+  const doJoinCode = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    const res = await joinWorldByCode(codeInput);
+    setBusy(false);
+    if (!res.ok) {
+      setError(
+        res.reason === 'invalid_code'
+          ? 'That is not a valid vessel code.'
+          : res.reason === 'not_found'
+            ? 'No vessel found with that code.'
+            : res.reason === 'offline'
+              ? 'No connection. Try again when online.'
+              : 'Could not join that vessel.',
+      );
+      return;
+    }
+    enter(res.worldId);
+  }, [codeInput, enter]);
+
+  const loadPublic = useCallback(async () => {
+    // listBusy, NOT busy: this runs in the background when join mode opens and
+    // must not touch the state the join button and its error message depend on.
+    setListBusy(true);
+    setPublicList(await fetchPublicWorlds(25));
+    setListBusy(false);
+  }, []);
+
+  useEffect(() => {
+    if (mode === 'join' && publicList === null) void loadPublic();
+  }, [mode, publicList, loadPublic]);
+
+  // ---- created: show the code ------------------------------------------------
+  if (createdCode) {
+    return (
+      <View style={[styles.splashRoot, { backgroundColor: PALETTE.sky }]}>
+        <View style={styles.horizon} pointerEvents="none" />
+        <Text style={styles.splashTitle}>Vessel Created</Text>
+        <Text style={styles.splashSub}>
+          Share this code so others can drop marbles in. You will need them.
+        </Text>
+        <Text style={styles.codeBig} selectable testID="created-code">
+          {formatShareCode(createdCode)}
+        </Text>
+        <Text style={styles.codeHint}>
+          {isPublic ? 'Listed publicly' : 'Private — code only'}
+        </Text>
+        {ownershipWarning && (
+          <Text style={styles.warning} testID="ownership-warning">
+            Warning: secure storage is unavailable, so ownership of this vessel
+            will be lost when the app restarts. You will not be able to rename or
+            unlist it.
+          </Text>
+        )}
+        <TouchableOpacity
+          style={styles.startButton}
+          testID="enter-created"
+          onPress={onStart}
+        >
+          <Text style={styles.startButtonText}>ENTER VESSEL</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  // ---- create ---------------------------------------------------------------
+  if (mode === 'create') {
+    return (
+      <View style={[styles.splashRoot, { backgroundColor: PALETTE.sky }]}>
+        <View style={styles.horizon} pointerEvents="none" />
+        <Text style={styles.splashTitle}>New Vessel</Text>
+
+        <TextInput
+          style={styles.input}
+          placeholder="Name (optional)"
+          placeholderTextColor="rgba(27,94,150,0.5)"
+          value={vesselName}
+          onChangeText={setVesselName}
+          maxLength={32}
+          testID="vessel-name-input"
+        />
+
+        <View style={styles.switchRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.switchLabel}>
+              {isPublic ? 'Public' : 'Private'}
+            </Text>
+            <Text style={styles.switchHint}>
+              {isPublic
+                ? 'Anyone can find and join this vessel.'
+                : 'Only people with the code can join.'}
+            </Text>
+          </View>
+          <Switch
+            value={isPublic}
+            onValueChange={setIsPublic}
+            testID="public-switch"
+          />
+        </View>
+
+        {error && <Text style={styles.error}>{error}</Text>}
+
+        <TouchableOpacity
+          style={[styles.startButton, busy && styles.buttonBusy]}
+          onPress={doCreate}
+          disabled={busy}
+          testID="create-confirm"
+        >
+          {busy ? (
+            <ActivityIndicator color="#FFF" />
+          ) : (
+            <Text style={styles.startButtonText}>CREATE VESSEL</Text>
+          )}
+        </TouchableOpacity>
+
+        <TouchableOpacity onPress={() => setMode('home')} disabled={busy}>
+          <Text style={styles.linkText}>Back</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  // ---- join -----------------------------------------------------------------
+  if (mode === 'join') {
+    return (
+      <View style={[styles.splashRoot, { backgroundColor: PALETTE.sky }]}>
+        <View style={styles.horizon} pointerEvents="none" />
+        <Text style={styles.splashTitle}>Join a Vessel</Text>
+
+        <TextInput
+          style={styles.input}
+          placeholder="XXXX-XXXX"
+          placeholderTextColor="rgba(27,94,150,0.5)"
+          value={codeInput}
+          onChangeText={setCodeInput}
+          autoCapitalize="characters"
+          autoCorrect={false}
+          maxLength={12}
+          testID="code-input"
+        />
+
+        {error && <Text style={styles.error}>{error}</Text>}
+
+        <TouchableOpacity
+          style={[styles.startButton, busy && styles.buttonBusy]}
+          onPress={doJoinCode}
+          disabled={busy}
+          testID="join-confirm"
+        >
+          {busy ? (
+            <ActivityIndicator color="#FFF" />
+          ) : (
+            <Text style={styles.startButtonText}>JOIN</Text>
+          )}
+        </TouchableOpacity>
+
+        <Text style={styles.listHeader}>Public vessels</Text>
+        <ScrollView style={styles.list} testID="public-list">
+          {publicList === null && listBusy && (
+            <ActivityIndicator color={PALETTE.bleach} />
+          )}
+          {publicList !== null && publicList.length === 0 && (
+            <Text style={styles.emptyList}>
+              No public vessels yet. Create one and list it.
+            </Text>
+          )}
+          {(publicList ?? []).map((w) => (
+            <TouchableOpacity
+              key={w.shareCode}
+              style={styles.listRow}
+              onPress={() => setCodeInput(w.shareCode)}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={styles.listName}>
+                  {w.displayName || formatShareCode(w.shareCode)}
+                </Text>
+                <Text style={styles.listMeta}>
+                  Level {w.level} · {w.marbleCount} marbles
+                </Text>
+              </View>
+              <Text style={styles.listCode}>{formatShareCode(w.shareCode)}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+
+        <TouchableOpacity onPress={() => setMode('home')} disabled={busy}>
+          <Text style={styles.linkText}>Back</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  // ---- home -----------------------------------------------------------------
   return (
     <View style={[styles.splashRoot, { backgroundColor: PALETTE.sky }]}>
       {/* Horizon band — sand rising from the bottom of the sky */}
@@ -42,6 +327,29 @@ export function Splash({ onStart }: SplashProps) {
       <TouchableOpacity style={styles.startButton} testID="start-button" onPress={onStart}>
         <Text style={styles.startButtonText}>BEGIN</Text>
       </TouchableOpacity>
+
+      <View style={styles.secondaryRow}>
+        <TouchableOpacity
+          style={styles.secondaryButton}
+          testID="new-world-button"
+          onPress={() => {
+            setError(null);
+            setMode('create');
+          }}
+        >
+          <Text style={styles.secondaryButtonText}>NEW VESSEL</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.secondaryButton}
+          testID="join-button"
+          onPress={() => {
+            setError(null);
+            setMode('join');
+          }}
+        >
+          <Text style={styles.secondaryButtonText}>JOIN</Text>
+        </TouchableOpacity>
+      </View>
     </View>
   );
 }
@@ -87,12 +395,137 @@ const styles = StyleSheet.create({
     paddingHorizontal: 36,
     borderRadius: 32,
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 12,
+    minWidth: 200,
   },
   startButtonText: {
     color: '#FFF',
     fontWeight: '900',
     fontSize: 16,
     letterSpacing: 1,
+  },
+  buttonBusy: { opacity: 0.7 },
+  secondaryRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 20,
+  },
+  secondaryButton: {
+    borderWidth: 2,
+    borderColor: 'rgba(255,248,236,0.75)',
+    paddingVertical: 12,
+    paddingHorizontal: 22,
+    borderRadius: 24,
+  },
+  secondaryButtonText: {
+    color: PALETTE.bleach,
+    fontWeight: '800',
+    fontSize: 13,
+    letterSpacing: 1,
+  },
+  input: {
+    backgroundColor: PALETTE.bleach,
+    color: PALETTE.skyDeep,
+    borderRadius: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 18,
+    fontSize: 18,
+    fontWeight: '700',
+    width: '100%',
+    marginBottom: 16,
+    textAlign: 'center',
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    width: '100%',
+    marginBottom: 20,
+  },
+  switchLabel: {
+    color: PALETTE.bleach,
+    fontWeight: '800',
+    fontSize: 16,
+  },
+  switchHint: {
+    color: 'rgba(255,248,236,0.72)',
+    fontSize: 12,
+    marginTop: 2,
+  },
+  codeBig: {
+    color: PALETTE.bleach,
+    fontSize: 34,
+    fontWeight: '900',
+    letterSpacing: 4,
+    marginVertical: 12,
+  },
+  codeHint: {
+    color: 'rgba(255,248,236,0.8)',
+    fontSize: 13,
+    marginBottom: 28,
+  },
+  warning: {
+    color: '#FBBF24',
+    fontSize: 12,
+    textAlign: 'center',
+    marginBottom: 20,
+    paddingHorizontal: 8,
+  },
+  error: {
+    color: '#FCA5A5',
+    fontSize: 13,
+    textAlign: 'center',
+    marginBottom: 14,
+  },
+  linkText: {
+    color: 'rgba(255,248,236,0.85)',
+    fontSize: 14,
+    fontWeight: '700',
+    marginTop: 18,
+  },
+  listHeader: {
+    color: PALETTE.bleach,
+    fontWeight: '800',
+    fontSize: 13,
+    letterSpacing: 1,
+    marginTop: 26,
+    marginBottom: 8,
+    alignSelf: 'flex-start',
+  },
+  list: {
+    width: '100%',
+    maxHeight: 180,
+  },
+  listRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,248,236,0.14)',
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    marginBottom: 8,
+  },
+  listName: {
+    color: PALETTE.bleach,
+    fontWeight: '700',
+    fontSize: 14,
+  },
+  listMeta: {
+    color: 'rgba(255,248,236,0.7)',
+    fontSize: 11,
+    marginTop: 2,
+  },
+  listCode: {
+    color: PALETTE.sand,
+    fontWeight: '800',
+    fontSize: 12,
+    letterSpacing: 1,
+  },
+  emptyList: {
+    color: 'rgba(255,248,236,0.7)',
+    fontSize: 13,
+    textAlign: 'center',
+    paddingVertical: 12,
   },
 });

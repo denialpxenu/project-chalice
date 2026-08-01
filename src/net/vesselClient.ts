@@ -499,6 +499,152 @@ export const fetchGuessResult = async (
   };
 };
 
+// ---------------------------------------------------------------------------
+// Roster, world info, and owner-only controls (migration 0005)
+// ---------------------------------------------------------------------------
+
+export type Contributor = {
+  displayName: string;
+  amount: number;
+  isMe: boolean;
+};
+
+/**
+ * Who is in the current generation and how much each contributed.
+ *
+ * Names come from the server (`display_name_for`), never derived client-side:
+ * every viewer must see the SAME label for the same person, or two players would
+ * refer to one contributor by different names.
+ */
+export const fetchContributors = async (
+  worldId?: number | null,
+  limit = 50,
+): Promise<Contributor[]> => {
+  const sb = getSupabase();
+  if (!sb) return [];
+  const { data, error } = await sb.rpc('vessel_contributors', {
+    p_world_id: worldId ?? null,
+    p_limit: limit,
+  });
+  if (error) {
+    console.warn('[net] vessel_contributors failed:', error.message);
+    return [];
+  }
+  const rows = (Array.isArray(data) ? data : []) as Array<{
+    out_display_name: string;
+    out_amount: number;
+    out_is_me: boolean;
+  }>;
+  return rows.map((r) => ({
+    displayName: r.out_display_name,
+    amount: r.out_amount,
+    isMe: r.out_is_me,
+  }));
+};
+
+export type WorldInfo = {
+  worldId: number;
+  shareCode: string;
+  displayName: string | null;
+  isPublic: boolean;
+  level: number;
+  marbleCount: number;
+  contributors: number;
+};
+
+/** Header data for the roster sheet, in one round trip. */
+export const fetchWorldInfo = async (
+  worldId?: number | null,
+): Promise<WorldInfo | null> => {
+  const sb = getSupabase();
+  if (!sb) return null;
+  const { data, error } = await sb.rpc('world_info', {
+    p_world_id: worldId ?? null,
+  });
+  if (error) {
+    console.warn('[net] world_info failed:', error.message);
+    return null;
+  }
+  const row = (Array.isArray(data) ? data[0] : data) as {
+    out_world_id: number;
+    out_share_code: string;
+    out_display_name: string | null;
+    out_is_public: boolean;
+    out_level: number;
+    out_marble_count: number;
+    out_contributors: number;
+  } | null;
+  if (!row) return null;
+  return {
+    worldId: row.out_world_id,
+    shareCode: row.out_share_code,
+    displayName: row.out_display_name,
+    isPublic: row.out_is_public,
+    level: row.out_level,
+    marbleCount: row.out_marble_count,
+    contributors: row.out_contributors,
+  };
+};
+
+/**
+ * Publish or unpublish a world. Requires the OWNER TOKEN.
+ *
+ * Resolves false when the token is wrong or absent — deliberately
+ * indistinguishable from an unknown world, so this cannot be used to probe which
+ * world ids exist. Any contributor being able to publish would let one person
+ * expose a group's private vessel.
+ */
+export const setWorldVisibility = async (
+  worldId: number,
+  ownerToken: string,
+  isPublic: boolean,
+): Promise<boolean> => {
+  const sb = getSupabase();
+  if (!sb) return false;
+  const { data, error } = await sb.rpc('set_world_visibility', {
+    p_world_id: worldId,
+    p_owner_token: ownerToken,
+    p_is_public: isPublic,
+  });
+  if (error) {
+    console.warn('[net] set_world_visibility failed:', error.message);
+    return false;
+  }
+  return data === true;
+};
+
+/** Rename a world. Same owner-token proof as visibility. */
+export const setWorldName = async (
+  worldId: number,
+  ownerToken: string,
+  name: string,
+): Promise<boolean> => {
+  const sb = getSupabase();
+  if (!sb) return false;
+  const { data, error } = await sb.rpc('set_world_name', {
+    p_world_id: worldId,
+    p_owner_token: ownerToken,
+    p_name: name,
+  });
+  if (error) {
+    console.warn('[net] set_world_name failed:', error.message);
+    return false;
+  }
+  return data === true;
+};
+
+/** Set this player's display name. Returns the resulting label, or null. */
+export const setDisplayName = async (name: string): Promise<string | null> => {
+  const sb = getSupabase();
+  if (!sb) return null;
+  const { data, error } = await sb.rpc('set_display_name', { p_name: name });
+  if (error) {
+    console.warn('[net] set_display_name failed:', error.message);
+    return null;
+  }
+  return typeof data === 'string' ? data : null;
+};
+
 /** Authoritative token balance. Null when unavailable, which is NOT zero. */
 export const fetchTokenBalance = async (): Promise<number | null> => {
   const sb = getSupabase();

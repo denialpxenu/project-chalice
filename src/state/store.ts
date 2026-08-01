@@ -21,6 +21,11 @@ import {
   isMultiplayerConfigured,
   subscribeVessel,
 } from '../net/vesselClient';
+/**
+ * Static import is safe: worldMembership -> kv, and kv only touches native
+ * modules inside lazy require() calls. tests/entryGraphPurity.test.ts enforces it.
+ */
+import { loadJoinedWorld } from '../net/worldMembership';
 import { useSettingsStore } from './settingsStore';
 import { getQualityProfile } from '../render/quality';
 
@@ -118,6 +123,12 @@ type GameState = {
   remote: VesselSnapshot | null;
   /** True once we have talked to the server at least once. */
   online: boolean;
+  /**
+   * Which shared world this session is bound to. Null = the legacy/default world.
+   * Resolved once in connect() and reused for every RPC, so a mid-session change
+   * cannot split writes between two vessels.
+   */
+  worldId: number | null;
 
   // Actions
   initLevel: (level: number) => void;
@@ -131,7 +142,7 @@ type GameState = {
   reset: () => void;
 
   /** Connect to the shared vessel and begin syncing. Returns a teardown fn. */
-  connect: () => Promise<() => void>;
+  connect: (worldId?: number | null) => Promise<() => void>;
   /** Apply a remote snapshot (from fetch, RPC reply, or realtime event). */
   applyRemote: (remote: RemoteVessel) => void;
   /** Drop a marble: optimistic local spawn + authoritative server increment. */
@@ -378,7 +389,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({ remote: merged, online: true });
   },
 
-  connect: async () => {
+  connect: async (worldId?: number | null) => {
     if (!isMultiplayerConfigured()) {
       // Solo/offline mode. The vessel is still playable; it just is not shared.
       set({ online: false });
@@ -389,11 +400,22 @@ export const useGameStore = create<GameState>((set, get) => ({
     // app down at exactly the moment the player pressed Begin.
     try {
       await ensureAnonSession();
-      const current = await fetchCurrentVessel();
+      /**
+       * Resolve the world BEFORE the first fetch. Passing undefined would silently
+       * bind this session to the legacy world even though the player has joined
+       * another one -- they would drop marbles into a vessel they cannot see.
+       */
+      const resolved =
+        worldId ?? (await loadJoinedWorld().catch(() => null))?.id ?? null;
+      set({ worldId: resolved });
+
+      const current = await fetchCurrentVessel(resolved);
       if (current) {
         get().applyRemote(current);
       }
-      return subscribeVessel((v) => get().applyRemote(v));
+      // MUST pass the world id: an unfiltered subscription would apply other
+      // worlds' counts to this vessel.
+      return subscribeVessel((v) => get().applyRemote(v), resolved);
     } catch (e) {
       console.warn('[net] connect failed, running solo:', e);
       set({ online: false });
@@ -408,7 +430,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     if (!isMultiplayerConfigured()) return;
     try {
-      const result = await contributeMarble(1);
+      const result = await contributeMarble(1, get().worldId);
       if (result) {
         get().applyRemote(result);
       }
@@ -453,6 +475,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   localOverride: false,
+  worldId: null,
 
   skipToLevel: (level: number) => {
     const target = Math.max(1, Math.round(level));

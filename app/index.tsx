@@ -9,9 +9,10 @@ import { useSettingsStore } from '../src/state/settingsStore';
 import { play as playSound } from '../src/audio/sound';
 import { IS_PREVIEW } from '../src/config/variant';
 import { PinchZoomArea, clampZoom } from '../src/render/PinchZoomArea';
+import { VesselRoster } from '../src/components/VesselRoster';
 
 // Version line for OTA verification — shown in HUD.
-const OTA_TAG = 'v0.9.0+pinch';
+const OTA_TAG = 'v0.10.0+worlds';
 
 // Zoom is a MULTIPLIER on the auto-fit distance, not an absolute distance, so
 // framing stays correct as the vessel grows each level.
@@ -22,6 +23,9 @@ const ZOOM_STEP = 1.18;
 export default function GameScreen() {
   const [gameStarted, setGameStarted] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [rosterOpen, setRosterOpen] = useState(false);
+  /** Set when the player just created/joined a world on the splash. */
+  const [pendingWorldId, setPendingWorldId] = useState<number | null>(null);
   // undefined => ChaliceScene auto-fits to the (growing) vessel. Zoom buttons
   // nudge a multiplier instead of an absolute distance, so framing stays correct
   // as levels scale up.
@@ -38,6 +42,8 @@ export default function GameScreen() {
   const localOverride = useGameStore((s) => s.localOverride);
   const dropMarble = useGameStore((s) => s.dropMarble);
   const connect = useGameStore((s) => s.connect);
+  // Resolved by connect(); the roster needs it to query the right vessel.
+  const worldId = useGameStore((s) => s.worldId);
   const reconcile = useGameStore((s) => s.reconcile);
   const isFull = useGameStore(selectIsFull);
   const fill = useGameStore(selectFill);
@@ -54,7 +60,7 @@ export default function GameScreen() {
     if (!gameStarted) return;
     let teardown: (() => void) | undefined;
     let cancelled = false;
-    void connect().then((unsub) => {
+    void connect(pendingWorldId).then((unsub) => {
       if (cancelled) {
         unsub();
         return;
@@ -65,7 +71,7 @@ export default function GameScreen() {
       cancelled = true;
       teardown?.();
     };
-  }, [gameStarted, connect]);
+  }, [gameStarted, connect, pendingWorldId]);
 
   // Converge local bodies toward the authoritative count. Interval rather than
   // per-frame: reconcile() is capped per call and spawning is the expensive part.
@@ -86,7 +92,21 @@ export default function GameScreen() {
 
   // Splash gate — shared template with Project Marbles.
   if (!gameStarted) {
-    return <Splash onStart={() => setGameStarted(true)} />;
+    return (
+      <Splash
+        onStart={() => setGameStarted(true)}
+        /**
+         * A create/join returns the new world id. Hand it straight to connect()
+         * via pendingWorldId rather than relying on the persisted value: the kv
+         * write and this render race, and reading storage could bind the session
+         * to the PREVIOUS world for its first fetch.
+         */
+        onEnterWorld={(id) => {
+          setPendingWorldId(id);
+          setGameStarted(true);
+        }}
+      />
+    );
   }
 
   return (
@@ -151,10 +171,22 @@ export default function GameScreen() {
         style={[styles.bottomRow, { bottom: insets.bottom + 16 }]}
         pointerEvents="box-none"
       >
-        <View pointerEvents="auto" style={styles.levelPill}>
-          <Text style={styles.levelLabel}>LEVEL</Text>
-          <Text style={styles.levelValue}>{level}</Text>
-          <Text style={styles.levelTarget}>· {fill.current}/{fill.required}</Text>
+        {/* Tapping the level opens the vessel roster: who else is here, what
+            each contributed, and (owner only) the public/private toggle. */}
+        {/* pointerEvents lives on the wrapping View: TouchableOpacity has no
+            such prop, and the parent row is box-none so an untouchable wrapper
+            would swallow nothing but also receive nothing. */}
+        <View pointerEvents="auto">
+          <TouchableOpacity
+            style={styles.levelPill}
+            onPress={() => setRosterOpen(true)}
+            accessibilityLabel="Show who is in this vessel"
+            testID="level-pill"
+          >
+            <Text style={styles.levelLabel}>LEVEL</Text>
+            <Text style={styles.levelValue}>{level}</Text>
+            <Text style={styles.levelTarget}>· {fill.current}/{fill.required}</Text>
+          </TouchableOpacity>
         </View>
 
         {/* Preview indicator. Without this, a locally-previewed level is visually
@@ -208,6 +240,12 @@ export default function GameScreen() {
       <SettingsMenu
         visible={settingsOpen}
         onClose={() => setSettingsOpen(false)}
+      />
+
+      <VesselRoster
+        visible={rosterOpen}
+        onClose={() => setRosterOpen(false)}
+        worldId={worldId}
       />
     </View>
   );

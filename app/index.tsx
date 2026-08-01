@@ -8,14 +8,15 @@ import { useGameStore, selectIsFull, selectFill } from '../src/state/store';
 import { useSettingsStore } from '../src/state/settingsStore';
 import { play as playSound } from '../src/audio/sound';
 import { IS_PREVIEW } from '../src/config/variant';
+import { PinchZoomArea, clampZoom } from '../src/render/PinchZoomArea';
 
 // Version line for OTA verification — shown in HUD.
-const OTA_TAG = 'v0.8.2+tapfix';
+const OTA_TAG = 'v0.9.0+pinch';
 
 // Zoom is a MULTIPLIER on the auto-fit distance, not an absolute distance, so
 // framing stays correct as the vessel grows each level.
-const MIN_ZOOM = 0.55;
-const MAX_ZOOM = 2.2;
+// MIN_ZOOM / MAX_ZOOM live in PinchZoomArea so the +/- rail and the pinch
+// gesture cannot drift apart on what the limits are.
 const ZOOM_STEP = 1.18;
 
 export default function GameScreen() {
@@ -90,7 +91,16 @@ export default function GameScreen() {
 
   return (
     <View style={styles.root}>
-      <ChaliceScene zoom={zoom} />
+      {/*
+        Pinch wraps ONLY the scene, never the HUD. The GestureDetector's View is
+        absoluteFill, so wrapping the whole root would sit over the DROP button
+        and the settings gear and swallow their presses.
+        Single-finger touches are not claimed by Gesture.Pinch, so they still
+        reach the Canvas and OrbitControls rotates as before.
+      */}
+      <PinchZoomArea zoom={zoom} onZoomChange={setZoom}>
+        <ChaliceScene zoom={zoom} />
+      </PinchZoomArea>
 
       {/* Top status row */}
       <View
@@ -116,13 +126,13 @@ export default function GameScreen() {
         <View pointerEvents="auto" style={{ gap: 8 }}>
           <TouchableOpacity
             style={styles.iconBtn}
-            onPress={() => setZoom((z) => Math.max(MIN_ZOOM, z / ZOOM_STEP))}
+            onPress={() => setZoom((z) => clampZoom(z / ZOOM_STEP))}
           >
             <Text style={styles.iconBtnText}>+</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.iconBtn}
-            onPress={() => setZoom((z) => Math.min(MAX_ZOOM, z * ZOOM_STEP))}
+            onPress={() => setZoom((z) => clampZoom(z * ZOOM_STEP))}
           >
             <Text style={styles.iconBtnText}>−</Text>
           </TouchableOpacity>

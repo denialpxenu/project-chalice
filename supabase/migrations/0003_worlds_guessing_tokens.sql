@@ -133,14 +133,18 @@ EXCEPTION
 END $$;
 
 -- Backfill: adopt every pre-existing vessel row into one legacy world, so the
--- live vessel and its contribution history survive this migration. Its share
--- code is a fixed sentinel, valid under share_code_shape, and recognisable.
+-- live vessel and its contribution history survive this migration.
+--
+-- The sentinel code is 'GEN00001', NOT the obvious 'LEGACY01': Crockford base32
+-- EXCLUDES I, L, O and U as visually ambiguous, so 'LEGACY01' fails
+-- share_code_shape. The dry run caught this as a 23514 -- worth keeping in mind
+-- for any future hand-written code, since 'L' and 'O' are natural to reach for.
 INSERT INTO public.worlds (share_code, display_name, is_public)
-SELECT 'LEGACY01', 'The First Vessel', TRUE
-WHERE NOT EXISTS (SELECT 1 FROM public.worlds WHERE share_code = 'LEGACY01');
+SELECT 'GEN00001', 'The First Vessel', TRUE
+WHERE NOT EXISTS (SELECT 1 FROM public.worlds WHERE share_code = 'GEN00001');
 
 UPDATE public.vessels
-   SET world_id = (SELECT id FROM public.worlds WHERE share_code = 'LEGACY01')
+   SET world_id = (SELECT id FROM public.worlds WHERE share_code = 'GEN00001')
  WHERE world_id IS NULL;
 
 ALTER TABLE public.vessels ALTER COLUMN world_id SET NOT NULL;
@@ -350,7 +354,12 @@ VOLATILE
 AS $$
     -- Rounded to 3dp to match vessels.jitter NUMERIC(4,3); rounding at insert
     -- keeps the stored value byte-identical to what the client is told.
-    SELECT ROUND(((random() * 2) - 1) * 0.12, 3);
+    --
+    -- The ::NUMERIC cast is REQUIRED, not stylistic. random() returns DOUBLE
+    -- PRECISION and Postgres has no round(double precision, integer) -- only
+    -- round(numeric, integer). Without the cast this raises 42883 at migration
+    -- time. Caught by the dry run.
+    SELECT ROUND((((random() * 2) - 1) * 0.12)::NUMERIC, 3);
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -478,6 +487,20 @@ $$;
 -- Backward-compatible: no argument means the legacy world, so existing clients
 -- keep working through the rollout. OTA and binary versions coexist in the wild,
 -- so an old client MUST NOT break the moment this migration lands.
+--
+-- The explicit DROP is essential. `CREATE OR REPLACE FUNCTION
+-- current_vessel(p_world_id BIGINT DEFAULT NULL)` does NOT replace the zero-arg
+-- current_vessel() from 0001/0002 -- a different argument list is a different
+-- function, so both would exist. A no-arg call then matches BOTH (the new one
+-- via its default) and Postgres raises:
+--
+--     ERROR 42725: function public.current_vessel() is not unique
+--
+-- which is worse than the incompatibility this default was added to avoid: it
+-- breaks every client, old and new. The dry run caught this. Same reason 0002
+-- dropped contribute_marble(INT) before recreating it.
+DROP FUNCTION IF EXISTS public.current_vessel();
+
 CREATE OR REPLACE FUNCTION public.current_vessel(p_world_id BIGINT DEFAULT NULL)
 RETURNS public.vessels
 LANGUAGE plpgsql
@@ -490,7 +513,7 @@ BEGIN
     IF v_world IS NULL THEN
         SELECT w.id INTO v_world
           FROM public.worlds w
-         WHERE w.share_code = 'LEGACY01';
+         WHERE w.share_code = 'GEN00001';
     END IF;
 
     RETURN public.open_vessel(v_world);

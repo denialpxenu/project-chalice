@@ -150,19 +150,84 @@ their absence under the production variant.
 
 ---
 
+## 6. Token economy — pricing
+
+**Decided 2026-07-31.** Packs confirmed by the user; the ad reward was
+recalibrated (see below) and needs sign-off.
+
+### Token packs (confirmed)
+
+| Pack | Tokens | Price | Rate |
+|---|---|---|---|
+| Starter | 100 | $0.99 | 101 tk/$ |
+| Value | 2000 | $9.99 | 200 tk/$ |
+
+The $10 pack is deliberately 2x the per-dollar value of the $1 pack — a standard
+volume incentive, and it makes the $1 tier read as the impulse/top-up option
+rather than the sensible buy.
+
+### Ad reward: 10 tokens, NOT 250
+
+**The proposed 250 was rejected on arithmetic.** At the $10-pack rate a token is
+worth $0.005, so 250 tokens = **$1.25 of value** — more than the entire $1 pack,
+handed over for one video view.
+
+Rewarded video realistically nets **$0.008–$0.025** per completed view
+(eCPM $8–25). So 250 tokens/ad loses **50–156x** on every single watch:
+
+| eCPM | Revenue/ad | Given away | Result |
+|---|---|---|---|
+| $8 | $0.008 | $1.25 | 156x loss |
+| $15 | $0.015 | $1.25 | 83x loss |
+| $25 | $0.025 | $1.25 | 50x loss |
+
+Worse than the direct loss: it makes IAP pointless. Four ads (about two minutes)
+would beat the $1 pack, so nobody with any patience ever pays. The ad channel
+would cannibalise the purchase channel *and* cost money doing it.
+
+**10 tokens per ad** = $0.05 of value. Still roughly 3x an eCPM-15 view, which is
+acceptable as a deliberate acquisition/retention subsidy while keeping ads a
+top-up rather than an income stream. **Cap at 5 ads/day** (50 tokens) so the
+daily ceiling stays below a single $1 pack.
+
+### Skin prices
+
+Anchored so the $1 pack is a meaningful purchase and a perfect guess feels
+rewarding:
+
+| Tier | Tokens | ≈ USD | Perfect guesses | Ads |
+|---|---|---|---|---|
+| Common | 60 | $0.30 | 1.2 | 6 |
+| Rare | 150 | $0.75 | 3 | 15 |
+| Epic | 400 | $2.00 | 8 | 40 |
+| Legendary | 900 | $4.50 | 18 | 90 |
+
+A perfect guess pays 50 tokens, so the cheapest skin is reachable in about two
+good guesses — earned currency stays meaningful without making purchase
+pointless. Legendary at 900 sits just under the $10 pack, so the top tier is a
+plausible single purchase.
+
+**Open:** these are unvalidated guesses at what players will pay. Revisit once
+there is retention data; nothing here should be treated as final.
+
+---
+
 ## Implementation order
 
 Dependencies force this sequence — most items route through identity.
 
-1. **Durable session storage** — move Supabase auth storage to
-   `kv.ts` `secret` namespace (prerequisite for PGS linking)
-2. **Variant gating** — cheap, independent of everything else
-3. **Migration 0003** — `vessel_id` uniqueness, share codes, display names,
-   opt-in public flag *(in progress)*
-4. **Join-by-code + opt-in public list UI** *(in progress)*
-5. **PGS sign-in** + anon account linking (native, Edge Function)
-6. **Entitlements table** + RPC
-7. **Skins** (per-vessel, four surfaces)
-8. **Rewarded ads (with SSV) + IAP**
+1. ~~**Durable session storage**~~ — DONE (chunked SecureStore, `sessionStore.ts`)
+2. ~~**Variant gating**~~ — DONE
+3. ~~**Migration 0003**~~ — APPLIED. Worlds table, jitter, guesses, tokens.
+   Plus **0004**, which fixed a real security hole: `REVOKE ... FROM anon` does
+   not remove the implicit `PUBLIC` grant, so `settle_guesses()` and
+   `new_jitter()` were client-callable.
+4. **Join-by-code + opt-in public list UI** *(next)*
+5. **Guessing UI** — bucket picker before a level, reveal on completion
+6. **PGS sign-in** + anon account linking (native, Edge Function)
+7. **Entitlements table** + RPC
+8. **Skins** (per-vessel, four surfaces)
+9. **Rewarded ads (with SSV) + IAP**
 
-Steps 3–4 are the current Phase 2 work. Steps 5–8 are a separate arc.
+Steps 4–5 are the current Phase 2 work. Steps 6–9 are a separate arc.
+

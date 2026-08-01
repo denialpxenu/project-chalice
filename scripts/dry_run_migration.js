@@ -162,7 +162,7 @@ async function main() {
 
       // --- functional: a whole isolated world, created and filled ---
       const w = await client.query(
-        `SELECT public.create_world('TESTAA01', 'dryrun-owner-token-1234567890', 'Dry Run', FALSE) AS id`,
+        `SELECT public.create_world('TESTAA01', 'dryrun-owner-token-abcdef123456', 'Dry Run', FALSE) AS id`,
       );
       const worldId = w.rows[0].id;
       check('create_world() returns an id and opens level 1', worldId != null, `world ${worldId}`);
@@ -306,11 +306,22 @@ async function main() {
       );
 
       const cw = await client.query(
-        `SELECT COUNT(*)::INT AS n FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-          WHERE n.nspname='public' AND p.proname='contribute_marble'`,
+        `SELECT p.proname, COUNT(*)::INT AS n
+           FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+          WHERE n.nspname='public'
+            AND p.proname IN ('contribute_marble','current_vessel','open_vessel',
+                              'submit_guess','guess_options','guess_result')
+          GROUP BY p.proname HAVING COUNT(*) > 1`,
       );
-      // Two overloads would make PostgREST calls ambiguous at runtime.
-      check('exactly one contribute_marble overload exists', cw.rows[0].n === 1, `${cw.rows[0].n}`);
+      // Duplicate overloads make a no-arg or single-arg PostgREST call ambiguous
+      // (42725), which breaks EVERY client rather than just old ones. Adding a
+      // DEFAULT to an existing function creates a second overload unless the old
+      // signature is explicitly dropped first.
+      check(
+        'no function has duplicate overloads',
+        cw.rows.length === 0,
+        cw.rows.map((r) => `${r.proname} x${r.n}`).join(', ') || 'all unique',
+      );
     } catch (e) {
       check('smoke test completed', false, `${e.code || ''} ${e.message}`);
     }

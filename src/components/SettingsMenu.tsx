@@ -51,7 +51,18 @@ export function SettingsMenu({ visible, onClose }: SettingsMenuProps) {
     // Trim bodies IMMEDIATELY rather than waiting for attrition. The player is
     // opening this menu because the frame rate is already bad; a toggle that
     // only affects marbles spawned from now on would feel like it did nothing.
-    applyBodyCap(getQualityProfile(tier).maxBodies);
+    /**
+     * Trim to the tier's SURFACE budget, not maxBodies.
+     *
+     * Since static fill landed, the simulated ceiling is `surfaceBodies`
+     * (high 240, low 120) because the settled mass below the fill line is drawn
+     * as volume; maxBodies (900/400) is an absolute backstop that is never
+     * reached. Passing maxBodies here meant the toggle trimmed to 400 while the
+     * spawn path capped at 120 — so flipping to low released nothing, at exactly
+     * the moment the player is frame-starved and reaching for this switch.
+     */
+    const profile = getQualityProfile(tier);
+    applyBodyCap(Math.min(profile.surfaceBodies, profile.maxBodies));
   };
 
   const openPrivacy = () => {

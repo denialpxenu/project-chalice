@@ -28,6 +28,7 @@ import {
 import { loadJoinedWorld } from '../net/worldMembership';
 import { useSettingsStore } from './settingsStore';
 import { getQualityProfile } from '../render/quality';
+import { staticFillPlan, SIMULATED_SURFACE_BODIES } from '../game/staticFill';
 
 /**
  * Active simulated-body ceiling, derived from the graphics quality setting.
@@ -36,8 +37,23 @@ import { getQualityProfile } from '../render/quality';
  * capture state at creation time — a captured value would freeze at whatever the
  * setting was when the level was built and the toggle would silently do nothing.
  */
-const activeBodyCap = (): number =>
-  getQualityProfile(useSettingsStore.getState().quality).maxBodies;
+/**
+ * Effective SIMULATED-body ceiling.
+ *
+ * Static fill caps simulated bodies at the surface budget, because the settled
+ * mass below is drawn as volume instead (see src/game/staticFill.ts). That budget
+ * is well below every tier's maxBodies, so it is the binding constraint in
+ * practice — which is the point: physics cost stops growing with the count.
+ *
+ * maxBodies is still honoured via Math.min, so a tier that sets it LOWER still
+ * wins.
+ */
+const activeBodyCap = (): number => {
+  const p = getQualityProfile(useSettingsStore.getState().quality);
+  // surfaceBodies is the binding constraint in practice; maxBodies remains an
+  // absolute backstop so a tier can still lower the ceiling below it.
+  return Math.min(p.surfaceBodies, p.maxBodies);
+};
 
 /**
  * Game store.
@@ -604,4 +620,59 @@ export const selectFill = (s: GameState): Fill => {
 
   fillCache = { current, required, online };
   return fillCache;
+};
+
+/**
+ * Static-fill plan for the render layer.
+ *
+ * MEMOIZED for the same reason as selectFill: zustand v5 compares selector
+ * results with `Object.is` and dropped v4's equality-fn argument, so a selector
+ * returning a fresh object literal schedules another render every render —
+ * "Maximum update depth exceeded", which hard-crashed a shipped build.
+ * See tests/selectorStability.test.ts.
+ */
+type StaticFillView = {
+  useStaticFill: boolean;
+  surfaceY: number;
+  surfaceRadius: number;
+  occupancy: number;
+  settledCount: number;
+};
+
+let staticFillCache: StaticFillView | null = null;
+let staticFillKey = '';
+
+export const selectStaticFill = (s: GameState): StaticFillView => {
+  /**
+   * Same level-match guard as selectFill: a remote snapshot for a DIFFERENT level
+   * must not drive this level's fill surface, or a local level skip would draw the
+   * previous level's mass inside the new vessel.
+   */
+  const remoteMatchesLevel = s.remote !== null && s.remote.level === s.level;
+  /**
+   * Drive the surface from the AUTHORITATIVE count, never from local body count.
+   * Local bodies are capped at the surface budget, so reading them would freeze
+   * the fill line the moment static fill engages — reproducing the exact bug this
+   * feature exists to fix.
+   */
+  const count = remoteMatchesLevel ? s.remote!.marbleCount : s.inCount;
+
+  const key = `${count}:${s.level}:${s.volume.height}:${s.volume.rimRadius}`;
+  if (staticFillCache !== null && staticFillKey === key) return staticFillCache;
+
+  const plan = staticFillPlan({
+    count,
+    level: s.level,
+    vol: s.volume,
+    bodyCap: activeBodyCap(),
+  });
+  staticFillKey = key;
+  staticFillCache = {
+    useStaticFill: plan.useStaticFill,
+    surfaceY: plan.surfaceY,
+    surfaceRadius: plan.surfaceRadius,
+    occupancy: plan.occupancy,
+    settledCount: plan.settledCount,
+  };
+  return staticFillCache;
 };

@@ -13,7 +13,18 @@ import { getQualityProfile } from '../src/render/quality';
  * against an AUTHORITATIVE server count. So capping cannot mean "stop spawning
  * and drift out of sync" — reconcile() would fight the cap forever, spawning on
  * every tick. The cap must be enforced at spawn time AND respected by reconcile.
+ *
+ * UPDATED 2026-08-01 for static fill. The binding ceiling is now the tier's
+ * `surfaceBodies` (high 240, low 120), not `maxBodies` (900/400): marbles below
+ * the fill surface are drawn as VOLUME rather than simulated, so the body count no
+ * longer has to track the marble count at all. `maxBodies` remains an absolute
+ * backstop. These assertions therefore read surfaceBodies — using maxBodies would
+ * assert a ceiling that is deliberately never reached.
  */
+
+/** The effective simulated-body ceiling for a tier. Mirrors store.activeBodyCap. */
+const effectiveCap = (tier: 'high' | 'low') =>
+  Math.min(getQualityProfile(tier).surfaceBodies, getQualityProfile(tier).maxBodies);
 describe('marble body cap', () => {
   beforeEach(() => {
     jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -24,7 +35,7 @@ describe('marble body cap', () => {
 
   it('never exceeds the active tier cap, however many spawns are requested', () => {
     useSettingsStore.setState({ quality: 'low' });
-    const cap = getQualityProfile('low').maxBodies;
+    const cap = effectiveCap('low');
 
     const { spawnMarble } = useGameStore.getState();
     for (let i = 0; i < cap + 120; i++) spawnMarble();
@@ -34,7 +45,7 @@ describe('marble body cap', () => {
 
   it('keeps totalSpawned accurate past the cap so attribution is not lost', () => {
     useSettingsStore.setState({ quality: 'low' });
-    const cap = getQualityProfile('low').maxBodies;
+    const cap = effectiveCap('low');
     const over = 60;
 
     const { spawnMarble } = useGameStore.getState();
@@ -47,7 +58,7 @@ describe('marble body cap', () => {
 
   it('reconcile does not loop forever once the cap is reached', () => {
     useSettingsStore.setState({ quality: 'low' });
-    const cap = getQualityProfile('low').maxBodies;
+    const cap = effectiveCap('low');
 
     useGameStore.setState({
       remote: {
@@ -72,7 +83,7 @@ describe('marble body cap', () => {
     const spawnTo = (tier: 'high' | 'low') => {
       useSettingsStore.setState({ quality: tier });
       useGameStore.getState().initLevel(1);
-      const cap = getQualityProfile(tier).maxBodies;
+      const cap = effectiveCap(tier);
       const { spawnMarble } = useGameStore.getState();
       for (let i = 0; i < cap + 50; i++) spawnMarble();
       return useGameStore.getState().marbleBodies.length;
@@ -86,16 +97,14 @@ describe('marble body cap', () => {
     // paying for every body already in the world — the toggle would appear to do
     // nothing at exactly the moment it is needed most.
     useSettingsStore.setState({ quality: 'high' });
-    const highCap = getQualityProfile('high').maxBodies;
+    const highCap = effectiveCap('high');
     const { spawnMarble } = useGameStore.getState();
     for (let i = 0; i < highCap; i++) spawnMarble();
     expect(useGameStore.getState().marbleBodies.length).toBe(highCap);
 
-    useGameStore.getState().applyBodyCap(getQualityProfile('low').maxBodies);
+    useGameStore.getState().applyBodyCap(effectiveCap('low'));
 
-    expect(useGameStore.getState().marbleBodies.length).toBe(
-      getQualityProfile('low').maxBodies,
-    );
+    expect(useGameStore.getState().marbleBodies.length).toBe(effectiveCap('low'));
   });
 
   it('trimming removes bodies from the physics world, not just the array', () => {

@@ -6,6 +6,7 @@ import { Chalice } from './Chalice';
 import { Pedestal } from './Pedestal';
 import { MarbleSwarm } from './MarbleSwarm';
 import { PhysicsDriver } from './PhysicsDriver';
+import { SettledFill } from './SettledFill';
 import { DesertFloor, FarDunes } from './DesertFloor';
 import {
   HORIZON_HAZE,
@@ -17,7 +18,7 @@ import {
   FOG_NEAR,
   FOG_FAR,
 } from './desertPalette';
-import { useGameStore } from '../state/store';
+import { useGameStore, selectStaticFill } from '../state/store';
 import { useSettingsStore } from '../state/settingsStore';
 import { getQualityProfile, FLAT_SKY_COLOR } from './quality';
 
@@ -128,6 +129,8 @@ export function ChaliceScene({ zoom = 1 }: ChaliceSceneProps) {
   const config = useGameStore((s) => s.config);
   const volume = useGameStore((s) => s.volume);
   const marbleBodies = useGameStore((s) => s.marbleBodies);
+  const marbleRadius = useGameStore((s) => s.marbleRadius);
+  const staticFill = useGameStore(selectStaticFill);
   const quality = useSettingsStore((s) => s.quality);
   const profile = getQualityProfile(quality);
   // Pedestal sits on the floor; vessel rests on top of pedestal.
@@ -253,6 +256,25 @@ export function ChaliceScene({ zoom = 1 }: ChaliceSceneProps) {
         radius={volume.rimRadius}
         height={config.height}
       />
+
+      {/*
+        Settled mass, drawn as VOLUME rather than one body per marble.
+        Rendered before the live marbles so the simulated surface layer sits
+        visually on top of it. See src/game/staticFill.ts for the measurements
+        that forced this (21.13 ms/step at 900 bodies, and a capped body count
+        that made the glass look empty while the HUD read nearly full).
+      */}
+      {staticFill.useStaticFill && (
+        <SettledFill
+          bottomY={chaliceY}
+          surfaceY={staticFill.surfaceY}
+          surfaceRadius={staticFill.surfaceRadius}
+          bottomRadius={volume.bottomRadius}
+          marbleRadius={marbleRadius}
+          studs={profile.shadows}
+          shadows={profile.shadows}
+        />
+      )}
 
       {/* Live marbles driven by cannon-es */}
       <PhysicsDriver />

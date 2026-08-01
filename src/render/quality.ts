@@ -56,6 +56,17 @@ export type QualityProfile = {
    * so an unbounded body list is a guaranteed frame-time cliff.
    */
   maxBodies: number;
+  /**
+   * Marbles kept as REAL simulated bodies near the fill surface once static fill
+   * engages. Everything below is drawn as volume (see src/game/staticFill.ts).
+   *
+   * Measured, not chosen by taste: ~240 bodies costs 6-8 ms/step (roughly 40% of
+   * the 16.7 ms frame budget), while 900 bodies measured 21.13 ms/step — over
+   * budget on its own, before any rendering. This is the primary physics lever;
+   * solverIterations barely moves the needle (4 iters 8.25 ms vs 10 iters 7.86 ms
+   * at 341 bodies), so do not reach for that one instead.
+   */
+  surfaceBodies: number;
 };
 
 const PROFILES: Record<QualityTier, QualityProfile> = {
@@ -67,6 +78,7 @@ const PROFILES: Record<QualityTier, QualityProfile> = {
     farDunes: true,
     solverIterations: 10,
     maxBodies: 900,
+    surfaceBodies: 240,
   },
   low: {
     shadows: false,
@@ -76,6 +88,7 @@ const PROFILES: Record<QualityTier, QualityProfile> = {
     farDunes: false,
     solverIterations: 6,
     maxBodies: 400,
+    surfaceBodies: 120,
   },
 };
 

@@ -69,9 +69,24 @@ describe('SettingsMenu', () => {
   it('toggling graphics on immediately trims existing bodies', () => {
     // The player opens this menu BECAUSE the frame rate is already bad. A toggle
     // that only affects future spawns would appear to do nothing.
-    const lowCap = getQualityProfile('low').maxBodies;
+    //
+    // Reads surfaceBodies, not maxBodies: since static fill landed, the simulated
+    // body ceiling is the tier's surface budget (high 240, low 120) because the
+    // settled mass below the fill line is drawn as volume. maxBodies (900/400) is
+    // now an absolute backstop that is deliberately never reached, so spawning
+    // "past the low maxBodies" is impossible and asserting it would be asserting
+    // a state the engine can no longer enter.
+    const lowCap = Math.min(
+      getQualityProfile('low').surfaceBodies,
+      getQualityProfile('low').maxBodies,
+    );
+    const highCap = Math.min(
+      getQualityProfile('high').surfaceBodies,
+      getQualityProfile('high').maxBodies,
+    );
     const { spawnMarble } = useGameStore.getState();
-    for (let i = 0; i < lowCap + 150; i++) spawnMarble();
+    for (let i = 0; i < highCap + 50; i++) spawnMarble();
+    // Starts above the low ceiling, so the trim has something to do.
     expect(useGameStore.getState().marbleBodies.length).toBeGreaterThan(lowCap);
 
     const { getByLabelText } = renderMenu();

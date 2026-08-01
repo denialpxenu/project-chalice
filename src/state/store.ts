@@ -130,6 +130,20 @@ type GameState = {
    */
   worldId: number | null;
 
+  /**
+   * Id of the vessel that most recently COMPLETED, latched until consumed.
+   *
+   * The guess reveal is fetched by vessel id, and that fetch is a round-trip.
+   * The server opens the next vessel in the same transaction as the completion,
+   * so by the time the reveal resolves `remote` already describes the NEW row.
+   * Reading the id at reveal time would therefore request the reveal for a
+   * vessel that has neither completed nor been guessed on. Latching at the moment
+   * completion is observed is the only way to keep the right handle.
+   */
+  completedVesselId: number | null;
+  /** Drop the latch so a reveal is shown exactly once per completion. */
+  clearCompletedVessel: () => void;
+
   // Actions
   initLevel: (level: number) => void;
   /**
@@ -379,6 +393,26 @@ export const useGameStore = create<GameState>((set, get) => ({
     };
     const merged = mergeRemoteCount(base, incoming);
 
+    /**
+     * Latch the completed vessel id BEFORE the level advance below.
+     *
+     * `merged.completed` is computed against the merged snapshot, so this fires
+     * on the same update that carries the completion. Latching after initLevel()
+     * would race the next vessel's snapshot and capture the wrong row.
+     *
+     * Only set when not already latched: a completion typically arrives more than
+     * once (the RPC reply plus a realtime event), and overwriting would replace a
+     * pending, unconsumed reveal with a duplicate of itself. A null id is skipped
+     * outright — a reveal fetch for null would error rather than simply not show.
+     */
+    if (
+      merged.completed &&
+      merged.vesselId != null &&
+      get().completedVesselId === null
+    ) {
+      set({ completedVesselId: merged.vesselId });
+    }
+
     // A level change rebuilds the physics world and clears local bodies.
     // NOT while the player is previewing another level locally: dropMarble's RPC
     // reply carries the SERVER's level, and following it here teleported the
@@ -476,6 +510,8 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   localOverride: false,
   worldId: null,
+  completedVesselId: null,
+  clearCompletedVessel: () => set({ completedVesselId: null }),
 
   skipToLevel: (level: number) => {
     const target = Math.max(1, Math.round(level));

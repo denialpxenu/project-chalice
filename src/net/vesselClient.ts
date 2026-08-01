@@ -136,6 +136,8 @@ export const ensureAnonSession = async (): Promise<string | null> => {
 
 /** Row shape from the vessels table / realtime payloads. */
 type VesselRow = {
+  /** Row id. Optional: realtime payloads from older rows may omit it. */
+  id?: number | null;
   level: number;
   marble_count: number;
   required_count: number;
@@ -164,6 +166,8 @@ const toRemote = (row: VesselRow): RemoteVessel => ({
   level: row.level,
   marbleCount: row.marble_count,
   requiredCount: row.required_count,
+  // Carried so the client can request the guess reveal for this exact row.
+  vesselId: row.id ?? null,
 });
 
 /**

@@ -20,12 +20,21 @@ export type VesselSnapshot = {
   marbleCount: number;
   requiredCount: number;
   completed: boolean;
+  /**
+   * Row id of the vessel this snapshot describes.
+   *
+   * Needed because the guess reveal is fetched by id (`guess_result(p_vessel_id)`)
+   * — level is not a usable key since levels repeat across worlds. Optional
+   * because realtime payloads for rows written before migration 0003 omit it.
+   */
+  vesselId?: number | null;
 };
 
 export type RemoteVessel = {
   level: number;
   marbleCount: number;
   requiredCount: number;
+  vesselId?: number | null;
 };
 
 /**
@@ -61,6 +70,8 @@ export const mergeRemoteCount = (
       marbleCount: remote.marbleCount,
       requiredCount: remote.requiredCount,
       completed: remote.marbleCount >= remote.requiredCount,
+      // A new level is a NEW vessel row, so its id replaces the old one outright.
+      vesselId: remote.vesselId ?? null,
     };
   }
 
@@ -74,6 +85,12 @@ export const mergeRemoteCount = (
     marbleCount: remote.marbleCount,
     requiredCount: remote.requiredCount,
     completed: remote.marbleCount >= remote.requiredCount,
+    /**
+     * Fall back to the id we already hold. Realtime rows written before
+     * migration 0003 carry no id, and overwriting a known id with undefined
+     * would strand the reveal for a vessel that is about to complete.
+     */
+    vesselId: remote.vesselId ?? local.vesselId ?? null,
   };
 };
 

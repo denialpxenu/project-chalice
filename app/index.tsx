@@ -10,9 +10,19 @@ import { play as playSound } from '../src/audio/sound';
 import { IS_PREVIEW } from '../src/config/variant';
 import { PinchZoomArea, clampZoom } from '../src/render/PinchZoomArea';
 import { VesselRoster } from '../src/components/VesselRoster';
+import { GuessPicker } from '../src/components/GuessPicker';
+import { GuessRevealSheet } from '../src/components/GuessRevealSheet';
+import { shouldPromptGuess, shouldShowReveal } from '../src/game/guessFlow';
+import {
+  fetchGuessOptions,
+  fetchGuessResult,
+  fetchTokenBalance,
+  type GuessOptions,
+  type GuessReveal,
+} from '../src/net/vesselClient';
 
 // Version line for OTA verification — shown in HUD.
-const OTA_TAG = 'v0.10.0+worlds';
+const OTA_TAG = 'v0.11.0+guess';
 
 // Zoom is a MULTIPLIER on the auto-fit distance, not an absolute distance, so
 // framing stays correct as the vessel grows each level.
@@ -24,6 +34,12 @@ export default function GameScreen() {
   const [gameStarted, setGameStarted] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [rosterOpen, setRosterOpen] = useState(false);
+  /** Bucket ladder for the current level; null when not guessable or offline. */
+  const [guessOptions, setGuessOptions] = useState<GuessOptions | null>(null);
+  /** Levels the player chose to skip guessing on, so they are not re-prompted. */
+  const [dismissedGuessLevels, setDismissedGuessLevels] = useState<number[]>([]);
+  const [reveal, setReveal] = useState<GuessReveal | null>(null);
+  const [tokens, setTokens] = useState<number | null>(null);
   /** Set when the player just created/joined a world on the splash. */
   const [pendingWorldId, setPendingWorldId] = useState<number | null>(null);
   // undefined => ChaliceScene auto-fits to the (growing) vessel. Zoom buttons
@@ -44,6 +60,8 @@ export default function GameScreen() {
   const connect = useGameStore((s) => s.connect);
   // Resolved by connect(); the roster needs it to query the right vessel.
   const worldId = useGameStore((s) => s.worldId);
+  const completedVesselId = useGameStore((s) => s.completedVesselId);
+  const clearCompletedVessel = useGameStore((s) => s.clearCompletedVessel);
   const reconcile = useGameStore((s) => s.reconcile);
   const isFull = useGameStore(selectIsFull);
   const fill = useGameStore(selectFill);
@@ -90,6 +108,56 @@ export default function GameScreen() {
     }
   }, [isFull, level, initLevel]);
 
+  /**
+   * Fetch the bucket ladder for the level being played.
+   *
+   * Keyed on `level` so each generation gets its own ladder, and the result is
+   * discarded by shouldPromptGuess() if the level moved on while the request was
+   * in flight. Failures leave options null, which simply means no picker — the
+   * mechanic is optional, so it must never block entry to the vessel.
+   */
+  useEffect(() => {
+    if (!gameStarted) return;
+    let cancelled = false;
+    void fetchGuessOptions(worldId).then((o) => {
+      if (!cancelled) setGuessOptions(o);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [gameStarted, level, worldId]);
+
+  /**
+   * Fetch the reveal for the vessel that just completed.
+   *
+   * Uses the LATCHED id rather than the live snapshot: by now the store has
+   * advanced to the next generation, so `remote` describes a vessel that has not
+   * completed and carries no guess.
+   */
+  useEffect(() => {
+    if (completedVesselId == null) return;
+    let cancelled = false;
+    void fetchGuessResult(completedVesselId).then((r) => {
+      if (cancelled) return;
+      if (shouldShowReveal(r)) {
+        setReveal(r);
+      } else {
+        // Nothing to show (no guess placed, or not yet settled). Release the
+        // latch so the NEXT completion is not blocked by this one.
+        clearCompletedVessel();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [completedVesselId, clearCompletedVessel]);
+
+  /** Keep the HUD balance current: on entry, and after each settled reveal. */
+  useEffect(() => {
+    if (!gameStarted) return;
+    void fetchTokenBalance().then(setTokens);
+  }, [gameStarted, reveal]);
+
   // Splash gate — shared template with Project Marbles.
   if (!gameStarted) {
     return (
@@ -129,6 +197,13 @@ export default function GameScreen() {
       >
         <Text style={styles.title}>Marbles Generations</Text>
         <View style={styles.topRight} pointerEvents="auto">
+          {/* Balance is omitted entirely when unknown (offline / no session)
+              rather than shown as 0 — a false zero looks like tokens were lost. */}
+          {tokens !== null && (
+            <View style={styles.tokenPill} testID="token-pill">
+              <Text style={styles.tokenText}>◈ {tokens}</Text>
+            </View>
+          )}
           {/* Version string is developer scaffolding — preview builds only. */}
           {IS_PREVIEW && <Text style={styles.version}>{OTA_TAG}</Text>}
           <TouchableOpacity
@@ -247,6 +322,50 @@ export default function GameScreen() {
         onClose={() => setRosterOpen(false)}
         worldId={worldId}
       />
+
+      {/*
+        Guess picker. Mounted last so it overlays the HUD, and gated on
+        shouldPromptGuess so it never appears for level 1, an already-placed
+        guess, a vessel that already has marbles in it, or a level the player
+        skipped.
+      */}
+      <GuessPicker
+        visible={shouldPromptGuess({
+          options: guessOptions,
+          level,
+          dismissedLevels: dismissedGuessLevels,
+        })}
+        options={guessOptions}
+        worldId={worldId}
+        onClose={() =>
+          setDismissedGuessLevels((prev) =>
+            prev.includes(level) ? prev : [...prev, level],
+          )
+        }
+        /**
+         * Mark the ladder as guessed locally too. Without this the picker would
+         * reappear on the next render: the server now has the guess, but
+         * `guessOptions` is only refetched when the level changes.
+         */
+        onGuessed={() =>
+          setGuessOptions((o) => (o ? { ...o, alreadyGuessed: true } : o))
+        }
+      />
+
+      <GuessRevealSheet
+        visible={reveal !== null}
+        reveal={reveal}
+        /**
+         * The reveal describes the level that just COMPLETED, which is one below
+         * the level now being played — the store advances before the reveal
+         * resolves. Showing `level` here would label it with the wrong number.
+         */
+        level={Math.max(1, level - 1)}
+        onClose={() => {
+          setReveal(null);
+          clearCompletedVessel();
+        }}
+      />
     </View>
   );
 }
@@ -278,6 +397,20 @@ const styles = StyleSheet.create({
   },
   title: { color: '#F8FAFC', fontSize: 18, fontWeight: '900', letterSpacing: 2 },
   version: { color: '#64748B', fontSize: 11, fontVariant: ['tabular-nums'] },
+  tokenPill: {
+    backgroundColor: 'rgba(217,131,36,0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(217,131,36,0.6)',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  tokenText: {
+    color: '#E3C08D',
+    fontSize: 12,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+  },
   topRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   gearBtn: {
     width: 36,

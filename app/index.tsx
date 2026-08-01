@@ -13,6 +13,7 @@ import { VesselRoster } from '../src/components/VesselRoster';
 import { GuessPicker } from '../src/components/GuessPicker';
 import { GuessRevealSheet } from '../src/components/GuessRevealSheet';
 import { shouldPromptGuess, shouldShowReveal } from '../src/game/guessFlow';
+import { hudFillText, spawnSubLabel } from '../src/game/hudText';
 import {
   fetchGuessOptions,
   fetchGuessResult,
@@ -260,7 +261,9 @@ export default function GameScreen() {
           >
             <Text style={styles.levelLabel}>LEVEL</Text>
             <Text style={styles.levelValue}>{level}</Text>
-            <Text style={styles.levelTarget}>· {fill.current}/{fill.required}</Text>
+            {/* Target is PREVIEW-ONLY: printing it in production would hand the
+                player the answer the guessing mechanic hides. See hudText.ts. */}
+            <Text style={styles.levelTarget}>{hudFillText(fill, IS_PREVIEW)}</Text>
           </TouchableOpacity>
         </View>
 
@@ -284,7 +287,7 @@ export default function GameScreen() {
             accessibilityLabel="Drop marble"
           >
             <Text style={styles.spawnBtnText}>DROP</Text>
-            <Text style={styles.spawnSubLabel}>{fill.online ? 'shared vessel' : `${totalSpawned} sent`}</Text>
+            <Text style={styles.spawnSubLabel}>{spawnSubLabel(fill, totalSpawned)}</Text>
           </TouchableOpacity>
         </View>
 

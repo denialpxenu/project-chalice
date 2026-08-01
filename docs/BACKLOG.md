@@ -5,9 +5,58 @@ Locked product decisions live in `docs/PRODUCT_DECISIONS.md`.
 
 ---
 
+## Shipped
+
+### B2. Guessing mechanic — SHIPPED 2026-08-01
+
+Pure logic, RPCs, migration, and UI are all in. `src/game/guessFlow.ts` holds the
+prompt/reveal decisions; `GuessPicker` and `GuessRevealSheet` are the screens;
+the token balance shows in the HUD top-right.
+
+Verified live over HTTP as a real anon player (`scripts/verify_guessing_over_http.js`,
+26/26): guess immutability, the window closing once marbles are in, the count
+being withheld until completion, the jitter moving the target off the nominal
+curve, tier-correct payout landing in the wallet, and `settle_guesses` returning
+403 to a client.
+
+Implementation note worth keeping: the reveal is fetched by VESSEL ID, and the
+server opens the next vessel in the same transaction as the completion. The id is
+therefore LATCHED in the store (`completedVesselId`) at the moment completion is
+observed — reading it at reveal time yields the next generation's row, which has
+neither completed nor been guessed on.
+
+Still open (non-blocking): token pack pricing/sizes, skin prices in tokens.
+Guesses remain PRIVATE and the picker is SKIPPABLE, as assumed.
+
+### B1. Remove the marble tracker — SHIPPED 2026-08-01
+
+Resolved differently, and more urgently, than originally specified. The target was
+not merely clutter: printing `28/127` disclosed `required_count`, which is the
+exact answer the B2 guessing mechanic asks the player to guess — and which the
+server deliberately withholds (`guess_result()` refuses it until completion) and
+jitters ±12% per vessel so it cannot be derived from the level. Since tokens are
+also sold for money, the HUD was an economy exploit, not just noise.
+
+`src/game/hudText.ts` now formats the readout:
+- **Production**: `· 28 in` — progress only. The current count discloses nothing,
+  since the marbles are visible in the scene and the count is readable from the
+  shared row by any client.
+- **Preview**: `· 28/127` — the full diagnostic is retained, as recommended. It is
+  what exposed the level-7 `96/127` mismatch and the reconcile/body-cap
+  divergence, and preview already permits cheating via the debug level rail.
+- The `N sent` sub-label is now offline-only. It counted THIS DEVICE's taps, which
+  in a shared vessel is meaningless and easily misread as the vessel's contents.
+
+`selectFill` was NOT deleted — `selectIsFull` and the reconcile path still need
+it. `tests/hudConsistency.test.ts` was kept as-is: the level-vs-target mismatch it
+guards is still real in preview. `tests/buildVariant.test.ts` gained a guard that
+fails if `fill.required` is ever interpolated into the HUD directly again.
+
+---
+
 ## Queued
 
-### B1. Remove the marble tracker (dropped / expected-to-fill)
+### B1-original. Remove the marble tracker (dropped / expected-to-fill) — superseded above
 
 **Requested 2026-07-31.**
 

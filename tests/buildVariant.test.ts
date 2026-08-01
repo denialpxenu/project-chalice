@@ -91,6 +91,24 @@ describe('debug controls are gated in source', () => {
     expect(src).toMatch(/IS_PREVIEW\s*&&[\s\S]{0,200}OTA_TAG/);
   });
 
+  /**
+   * The fill TARGET must never be printed unconditionally.
+   *
+   * `required_count` is the answer to the guessing mechanic, which the server
+   * withholds until completion and jitters per-vessel so it cannot be derived.
+   * A HUD that prints it hands that answer straight back — for tokens that are
+   * also sold for money. The readout must therefore always route through
+   * hudFillText(), which takes the variant flag, rather than interpolating
+   * fill.required directly into JSX.
+   */
+  it('never interpolates fill.required directly into the HUD', () => {
+    expect(src).not.toMatch(/\{fill\.required\}/);
+  });
+
+  it('routes the fill readout through the variant-aware formatter', () => {
+    expect(src).toMatch(/hudFillText\(\s*fill\s*,\s*IS_PREVIEW\s*\)/);
+  });
+
   it('has no skipToLevel call site outside the preview gate', () => {
     // Guards against someone later adding a second debug control elsewhere in
     // the file. Line-based rather than regex-block-based: matching a balanced

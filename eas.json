@@ -9,7 +9,7 @@
       "distribution": "internal",
       "channel": "development",
       "env": {
-        "APP_VARIANT": "development"
+        "EXPO_PUBLIC_APP_VARIANT": "development"
       },
       "android": {
         "buildType": "apk",
@@ -20,7 +20,7 @@
       "distribution": "internal",
       "channel": "preview",
       "env": {
-        "APP_VARIANT": "preview"
+        "EXPO_PUBLIC_APP_VARIANT": "preview"
       },
       "android": {
         "buildType": "apk"
@@ -30,7 +30,7 @@
       "channel": "production",
       "autoIncrement": true,
       "env": {
-        "APP_VARIANT": "production"
+        "EXPO_PUBLIC_APP_VARIANT": "production"
       },
       "android": {
         "buildType": "app-bundle"

@@ -10,32 +10,36 @@ import * as path from 'path';
  *
  * Two layers are asserted here:
  *
- *  1. RUNTIME — with APP_VARIANT=production, the variant module reports
- *     production and IS_PREVIEW is false.
+ *  1. RUNTIME — with EXPO_PUBLIC_APP_VARIANT=production, the variant module
+ *     reports production and IS_PREVIEW is false.
  *  2. SOURCE — the debug controls in app/index.tsx are actually GATED on
  *     IS_PREVIEW. A runtime flag nobody reads is worse than no flag, because it
  *     reads as protection while providing none.
  *
  * Layer 2 is a source assertion rather than a render assertion on purpose: Metro
- * inlines process.env.APP_VARIANT at BUILD time, so under Jest the constant is
- * whatever the test process set. Rendering proves nothing about the shipped
- * bundle; the gate's presence in source does.
+ * inlines process.env.EXPO_PUBLIC_APP_VARIANT at BUILD time, so under Jest the
+ * constant is whatever the test process set. Rendering proves nothing about the
+ * shipped bundle; the gate's presence in source does.
+ *
+ * NOTE: the variable MUST keep the EXPO_PUBLIC_ prefix. babel-preset-expo only
+ * inlines prefixed names, so a bare APP_VARIANT is never substituted and every
+ * gate here silently becomes a no-op on device. See tests/variantInlining.test.ts.
  */
 
 const ROOT = path.resolve(__dirname, '..');
 
 describe('build variant', () => {
-  const OLD = process.env.APP_VARIANT;
+  const OLD = process.env.EXPO_PUBLIC_APP_VARIANT;
 
   afterEach(() => {
-    if (OLD === undefined) delete process.env.APP_VARIANT;
-    else process.env.APP_VARIANT = OLD;
+    if (OLD === undefined) delete process.env.EXPO_PUBLIC_APP_VARIANT;
+    else process.env.EXPO_PUBLIC_APP_VARIANT = OLD;
     jest.resetModules();
   });
 
   const loadVariant = (v: string | undefined) => {
-    if (v === undefined) delete process.env.APP_VARIANT;
-    else process.env.APP_VARIANT = v;
+    if (v === undefined) delete process.env.EXPO_PUBLIC_APP_VARIANT;
+    else process.env.EXPO_PUBLIC_APP_VARIANT = v;
     let mod!: typeof import('../src/config/variant');
     jest.isolateModules(() => {
       // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -44,7 +48,7 @@ describe('build variant', () => {
     return mod;
   };
 
-  it('reports production when APP_VARIANT=production', () => {
+  it('reports production when EXPO_PUBLIC_APP_VARIANT=production', () => {
     const m = loadVariant('production');
     expect(m.APP_VARIANT).toBe('production');
     expect(m.IS_PRODUCTION).toBe(true);
@@ -61,17 +65,32 @@ describe('build variant', () => {
     expect(loadVariant('development').IS_PREVIEW).toBe(true);
   });
 
-  it('defaults to preview when unset, never to production', () => {
-    // An unset variant means a local `expo start`. Defaulting to production
-    // would strip the debug tools a developer needs; defaulting the OTHER way
-    // can never silently ship, because eas.json always sets it explicitly.
+  it('FAILS CLOSED: an unset variant is production, not preview', () => {
+    /**
+     * REVERSED 2026-08-01 after finding this had shipped backwards.
+     *
+     * The original reasoning was that an unset variant means a local
+     * `expo start`, so it should get debug tools, and that eas.json setting the
+     * value explicitly meant the default "can never silently ship". That second
+     * half was wrong: the variable was named APP_VARIANT, which
+     * babel-preset-expo does NOT inline (only EXPO_PUBLIC_ names are). So on
+     * device the lookup returned undefined, hit this default, and made
+     * IS_PREVIEW true IN PRODUCTION — shipping the level-skip cheat rail and
+     * printing the fill target the guessing mechanic pays tokens to guess.
+     *
+     * The two outcomes are not symmetric. Guessing "preview" wrong ships cheat
+     * controls and leaks a monetised answer; guessing "production" wrong costs a
+     * developer a +/- button until they set the variable. So it fails closed.
+     */
     const m = loadVariant(undefined);
-    expect(m.IS_PREVIEW).toBe(true);
-    expect(m.IS_PRODUCTION).toBe(false);
+    expect(m.IS_PRODUCTION).toBe(true);
+    expect(m.IS_PREVIEW).toBe(false);
   });
 
-  it('treats an unrecognised value as preview rather than production', () => {
-    expect(loadVariant('staging').IS_PRODUCTION).toBe(false);
+  it('treats an unrecognised value as production rather than preview', () => {
+    // Same fail-closed rule: a typo'd or future profile name must not unlock
+    // debug affordances in a shipped build.
+    expect(loadVariant('staging').IS_PRODUCTION).toBe(true);
   });
 });
 

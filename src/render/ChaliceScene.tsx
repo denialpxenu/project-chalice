@@ -102,28 +102,6 @@ function AutoFitCamera({ zoom, subjectHeight, subjectWidth, lookAtY }: {
 }
 
 /**
- * Applies the quality tier's resolution scale.
- *
- * WHY NOT THE `dpr` CANVAS PROP: @react-three/fiber's NATIVE Canvas explicitly
- * omits `dpr` from its props type (`Omit<RenderProps, 'size' | 'dpr'>` in
- * native/Canvas.d.ts) because the drawing buffer is owned by expo-gl. The
- * imperative `setDpr` on the R3F store is the supported path on native.
- *
- * Fragment cost scales with the SQUARE of this value, so it is the cheapest
- * large win available on a fill-bound mobile GPU.
- */
-function DprController({ dpr }: { dpr: [number, number] }) {
-  const setDpr = useThree((s) => s.setDpr);
-  React.useEffect(() => {
-    // Use the upper bound: R3F treats a [min, max] tuple as a clamp range for
-    // its own adaptive logic, but on native nothing drives that adaptation, so a
-    // range would leave the resolution pinned at the default.
-    setDpr(dpr[1]);
-  }, [setDpr, dpr]);
-  return null;
-}
-
-/**
  * Root 3D scene — a glass vessel on a marble pedestal, standing in open desert
  * under a clear midday sky.
  *
@@ -223,7 +201,6 @@ export function ChaliceScene({ zoom = 1 }: ChaliceSceneProps) {
         subjectWidth={subjectWidth}
         lookAtY={lookAtY}
       />
-      <DprController dpr={profile.dpr} />
 
       <fog attach="fog" args={[HORIZON_HAZE, FOG_NEAR, FOG_FAR]} />
 

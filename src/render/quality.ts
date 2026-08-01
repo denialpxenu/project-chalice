@@ -31,10 +31,15 @@ export type QualityProfile = {
   /** Shadow map resolution (square). Ignored when `shadows` is false. */
   shadowMapSize: number;
   /**
-   * Device pixel ratio passed to the R3F Canvas. Lower = fewer fragments.
-   * Expressed as a [min, max] range, which is what R3F's `dpr` prop accepts.
+   * NOTE: there is deliberately NO resolution/dpr knob.
+   *
+   * On native, expo-gl allocates the framebuffer at the native surface size and
+   * @react-three/fiber's native Canvas omits `dpr` from CanvasProps entirely.
+   * Forcing it imperatively via `setDpr` makes three render into a SMALLER
+   * region than the GL surface: verified on a Pixel 9 Pro, the scene collapsed
+   * into the bottom-left corner with the root View showing through the rest.
+   * Resolution scaling is simply not available on this stack — do not re-add it.
    */
-  dpr: [number, number];
   /** Latitude/longitude segments for the marble sphere geometry. */
   marbleSegments: number;
   /** Render the drei <Sky /> scattering dome (vs. a flat clear-sky colour). */
@@ -57,7 +62,6 @@ const PROFILES: Record<QualityTier, QualityProfile> = {
   high: {
     shadows: true,
     shadowMapSize: 1024,
-    dpr: [1, 2],
     marbleSegments: 14,
     atmosphericSky: true,
     farDunes: true,
@@ -67,7 +71,6 @@ const PROFILES: Record<QualityTier, QualityProfile> = {
   low: {
     shadows: false,
     shadowMapSize: 512,
-    dpr: [0.75, 1.25],
     marbleSegments: 8,
     atmosphericSky: false,
     farDunes: false,
@@ -82,8 +85,15 @@ export const getQualityProfile = (tier: QualityTier): QualityProfile =>
 export const QUALITY_TIERS: QualityTier[] = ['high', 'low'];
 
 /**
- * Flat sky colour used when the scattering dome is disabled.
- * Sampled from the <Sky /> output near the horizon-to-zenith midpoint so
- * toggling quality does not change the scene's colour identity.
+ * Flat background used when the scattering dome is disabled.
+ *
+ * MUST match HORIZON_HAZE in desertPalette.ts, which is also the fog colour and
+ * the Canvas style backgroundColor. The atmospheric <Sky /> fades to that haze at
+ * the horizon, so reusing it means toggling quality changes the sky's DETAIL
+ * without changing the scene's colour identity or revealing a seam where the
+ * fogged ground plane ends.
+ *
+ * An earlier value (#5FA8DC, a saturated mid-sky blue) was sampled from the wrong
+ * part of the gradient and read as dusk rather than clear midday.
  */
-export const FLAT_SKY_COLOR = '#5FA8DC';
+export const FLAT_SKY_COLOR = '#D9DCC9';

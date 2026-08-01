@@ -4,6 +4,7 @@ import {
   FLAT_SKY_COLOR,
   type QualityProfile,
 } from '../src/render/quality';
+import { HORIZON_HAZE } from '../src/render/desertPalette';
 
 /**
  * The point of the graphics toggle is that `low` is ACTUALLY cheaper on every
@@ -26,10 +27,21 @@ describe('quality profiles', () => {
     expect(low.shadows).toBe(false);
   });
 
-  it('low renders fewer fragments', () => {
-    // dpr cost scales with the square, so the max matters most.
-    expect(low.dpr[1]).toBeLessThan(high.dpr[1]);
-    expect(low.dpr[0]).toBeLessThan(high.dpr[0]);
+  it('exposes NO resolution/dpr knob on any tier', () => {
+    /**
+     * REGRESSION GUARD. A `dpr` knob was added and shipped, and it broke the
+     * low tier on device: expo-gl allocates the framebuffer at the native
+     * surface size and R3F's native Canvas omits `dpr` from CanvasProps, so
+     * forcing it via setDpr made three render into a smaller region than the
+     * GL surface. Verified on a Pixel 9 Pro -- the scene collapsed into the
+     * bottom-left corner with the root View showing through the remainder.
+     *
+     * Resolution scaling is not available on this stack. Fail loudly if it
+     * comes back.
+     */
+    for (const tier of QUALITY_TIERS) {
+      expect(getQualityProfile(tier)).not.toHaveProperty('dpr');
+    }
   });
 
   it('low tessellates marbles more coarsely', () => {
@@ -65,7 +77,6 @@ describe('quality profiles', () => {
     const keys: (keyof QualityProfile)[] = [
       'shadows',
       'shadowMapSize',
-      'dpr',
       'marbleSegments',
       'atmosphericSky',
       'farDunes',
@@ -80,11 +91,26 @@ describe('quality profiles', () => {
     }
   });
 
-  it('the flat sky fallback is a believable clear-sky blue', () => {
-    // Blue channel must dominate, or "low graphics" would change the scene's
-    // colour identity rather than just its cost.
-    const r = parseInt(FLAT_SKY_COLOR.slice(1, 3), 16);
-    const b = parseInt(FLAT_SKY_COLOR.slice(5, 7), 16);
-    expect(b).toBeGreaterThan(r);
+  it('the flat sky fallback matches the horizon haze exactly', () => {
+    /**
+     * The flat background MUST equal HORIZON_HAZE, which is also the fog colour
+     * and the Canvas style backgroundColor. The atmospheric <Sky /> fades to
+     * that haze at the horizon, so reusing it keeps the scene's colour identity
+     * stable across the toggle and hides the seam where the fogged ground plane
+     * ends.
+     *
+     * A previous value (#5FA8DC) was a saturated mid-sky blue sampled from the
+     * wrong part of the gradient; on device the low tier read as dusk.
+     */
+    expect(FLAT_SKY_COLOR.toUpperCase()).toBe(HORIZON_HAZE.toUpperCase());
+  });
+
+  it('the flat sky fallback is bright, not a dark backdrop', () => {
+    // Guards against a dark value reading as night in a "clear sky day" scene.
+    const [r, g, b] = [1, 3, 5].map((i) =>
+      parseInt(FLAT_SKY_COLOR.slice(i, i + 2), 16),
+    );
+    const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    expect(luma).toBeGreaterThan(170);
   });
 });

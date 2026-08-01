@@ -6,7 +6,8 @@ Shipping name is **Marbles Generations**; the repo/directory is still `project-c
 
 ## Product Decisions — READ FIRST
 `docs/PRODUCT_DECISIONS.md` is authoritative for identity, skins, monetization,
-and build-variant policy. Locked decisions, in brief:
+and build-variant policy. `docs/BACKLOG.md` holds requested-but-unbuilt work and
+the open design questions blocking it. Locked decisions, in brief:
 - **Identity: Play Games Services**, not Google OAuth. Supabase has no PGS
   provider, so verification goes through a Supabase Edge Function.
 - **Anon auth is enabled** and stays; PGS layers on top. Anon→PGS account

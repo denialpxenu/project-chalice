@@ -1,6 +1,11 @@
 import { create } from 'zustand';
 import * as CANNON from 'cannon-es';
-import { LevelConfig, getLevelConfig, getMarbleRadius } from '../game/leveling';
+import {
+  LevelConfig,
+  getLevelConfig,
+  getMarbleRadius,
+  INTERIOR_INSET,
+} from '../game/leveling';
 import { ChaliceVolume, countInChalice, isVesselFull } from '../game/fill';
 import {
   attachWallMaterial,
@@ -77,8 +82,14 @@ const CHALICE_BOTTOM_Y_OFFSET = 0.68; // top-of-pedestal Y (must match scene)
  * Slightly inside the glass so marbles never appear to clip through the wall,
  * but NOT the old 0.5875 (a 41% radius cut, ~65% volume loss) which made the
  * physics cup far smaller than the glass being drawn.
+ *
+ * IMPORTED FROM leveling.ts rather than redeclared (see the import block above).
+ * It was previously a private constant here while leveling.ts's capacity math
+ * modelled a differently-shaped vessel; nothing detected the divergence, so
+ * marbles came out 10% too small and completed levels sat at 54% fill instead of
+ * 72%. One shared constant means the capacity model and the vessel that actually
+ * gets built cannot disagree.
  */
-const INTERIOR_INSET = 0.94;
 
 /**
  * Volume used by `countInChalice` and game logic.

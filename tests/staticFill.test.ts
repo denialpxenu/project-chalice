@@ -178,38 +178,23 @@ describe('staticFillPlan', () => {
     }
   });
 
-  it('reaches a sensible fill fraction at the level target', () => {
+  it('reaches TARGET_FILL_RATIO at the level target', () => {
     const level = 12;
     const vol = volumeFor(level);
     const target = getLevelConfig(level).requiredCount;
-    const plan = staticFillPlan({ count: target, level, vol, bodyCap: 400 });
+    const plan = staticFillPlan({ count: target, level, vol, bodyCap: 240 });
 
     /**
-     * KNOWN MODEL DISCREPANCY — measured, not guessed.
+     * Was pinned at ~0.543 while leveling.ts modelled a tapered frustum but
+     * store.ts built a cylinder — a 1.322x volume discrepancy that made completed
+     * vessels look barely half full. Fixed in tests/capacityModel.test.ts, so this
+     * now asserts the INTENDED invariant instead of the measured defect.
      *
-     * leveling.ts derives the marble radius from a TAPERED frustum
-     * (BOTTOM_RADIUS_RATIO 0.62, volume coefficient 0.668). The actual physics and
-     * render volume is a CYLINDER — store.ts volumeFromConfig sets
-     * `bottomRadius === rimRadius` because the cannon wall is a cylinder — with
-     * coefficient 0.884 after INTERIOR_INSET.
-     *
-     * So the real vessel holds 1.322x the volume the capacity math assumes, and a
-     * completed level sits at ~0.544 occupancy rather than the intended
-     * TARGET_FILL_RATIO of 0.72.
-     *
-     * This test asserts the ACTUAL behaviour so static fill is verified against
-     * reality, and pins the number so the discrepancy cannot drift unnoticed.
-     * It is deliberately NOT "fixed" here: correcting it would change the marble
-     * radius at every level, which is a game-balance change to a shipped,
-     * server-authoritative curve (required_count lives in SQL and is already
-     * jittered for the guessing mechanic). That belongs in its own change with
-     * SQL parity re-verified — see tests/levelingParity.test.ts.
-     *
-     * The practical consequence is cosmetic and mild: a completed vessel looks
-     * ~54% full rather than ~72% full. Both leave headroom below the rim, which is
-     * what INTERIOR_INSET and TARGET_FILL_RATIO exist to guarantee.
+     * 0.72 leaves deliberate headroom below the rim: migration 0003's ±12% guess
+     * jitter pushes a completed vessel to ~0.81, and overflowing the rim makes a
+     * level physically uncompletable.
      */
-    expect(plan.occupancy).toBeCloseTo(0.543, 2);
+    expect(plan.occupancy).toBeCloseTo(0.72, 2);
     expect(plan.surfaceY).toBeLessThan(vol.bottomY + vol.height);
   });
 

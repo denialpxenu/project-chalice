@@ -106,10 +106,31 @@ const COUNT_EXP_FAST = 2.7;
 export const BASE_MARBLE_RADIUS = 0.18;
 
 /**
- * Interior taper: bottom radius as a fraction of rim radius. Must match the
- * frustum geometry rendered by Chalice.tsx and used by fill.ts.
+ * Interior taper: bottom radius as a fraction of rim radius.
+ *
+ * DECORATIVE ONLY — this is the visual curl Chalice.tsx puts on the bottom 15% of
+ * the lathe profile. It is deliberately NOT used by the capacity math: the
+ * COLLISION wall is a cylinder (see physics/world.ts buildChaliceWall) and
+ * store.ts volumeFromConfig sets `bottomRadius === rimRadius` to match it, so the
+ * volume marbles actually occupy is a cylinder.
+ *
+ * Using this ratio in interiorVolume() was a real bug: it understated the interior
+ * by a factor of 1.322, so getMarbleRadius() returned marbles too small and every
+ * completed level sat at ~54% fill instead of TARGET_FILL_RATIO's 72%. That also
+ * invalidated migration 0003's rim-headroom argument for the ±12% guess jitter.
+ * See tests/capacityModel.test.ts.
  */
 export const BOTTOM_RADIUS_RATIO = 0.62;
+
+/**
+ * Physics interior radius as a fraction of the rendered rim radius.
+ *
+ * MUST equal the value store.ts volumeFromConfig applies. Exported from here so
+ * the capacity math and the built vessel cannot drift apart again — the previous
+ * arrangement kept this constant private to store.ts while leveling.ts modelled a
+ * different shape entirely, and nothing caught the divergence.
+ */
+export const INTERIOR_INSET = 0.94;
 
 /**
  * Random close-packing efficiency for equal spheres (~0.62-0.64). Marbles do not
@@ -170,16 +191,23 @@ export const fillTarget = (level: number): number => {
 };
 
 /**
- * Interior volume of the vessel frustum for a level, in world units cubed.
- * Frustum volume = pi*h/3 * (R^2 + R*r + r^2).
+ * Interior volume available to marbles, in world units cubed.
+ *
+ * A CYLINDER, inset by INTERIOR_INSET — matching what store.ts volumeFromConfig
+ * actually builds, because the cannon collision wall is cylindrical.
+ *
+ * This previously modelled a tapered frustum via BOTTOM_RADIUS_RATIO, which
+ * understated the real interior by 1.322x. Everything downstream inherited the
+ * error: marbles were ~10% too small, completed levels sat at 54% fill rather than
+ * the intended 72%, and the ±12% jitter headroom in migration 0003 was computed
+ * against the wrong denominator.
  */
 export const interiorVolume = (level: number): number => {
   assertLevel(level);
   const scale = vesselScale(level);
-  const rim = BASE_RADIUS * scale;
-  const bottom = rim * BOTTOM_RADIUS_RATIO;
+  const rim = BASE_RADIUS * scale * INTERIOR_INSET;
   const height = BASE_HEIGHT * scale;
-  return ((Math.PI * height) / 3) * (rim * rim + rim * bottom + bottom * bottom);
+  return Math.PI * height * rim * rim;
 };
 
 /**

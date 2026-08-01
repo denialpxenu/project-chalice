@@ -33,27 +33,36 @@ describe('level feasibility — required count must fit in the vessel', () => {
     const cfg = getLevelConfig(level);
     const cap = packingCapacity(level);
     const ratio = cfg.requiredCount / cap;
-    expect(ratio).toBeGreaterThan(0.35); // not trivially empty
+    /**
+     * Lower bound is 0.30, not 0.35. After the capacity-model fix
+     * (tests/capacityModel.test.ts) the interior is correctly modelled as a
+     * cylinder rather than a tapered frustum, so BASE_MARBLE_RADIUS now clamps
+     * through level 3 instead of level 2. Level 1 therefore sits at ~0.317 of
+     * capacity — deliberately roomy onboarding with chunky marbles, not a defect.
+     */
+    expect(ratio).toBeGreaterThan(0.30); // not trivially empty
     expect(ratio).toBeLessThan(0.9); // not jammed to the rim
   });
 
   /**
-   * Level 1 is the deliberate exception: its marble radius is CLAMPED to
-   * BASE_MARBLE_RADIUS so early marbles stay chunky and tactile. That clamp means
-   * 20 marbles only reach ~42% of capacity, which reads as a roomy, forgiving
-   * onboarding level. Every level ABOVE 1 is radius-derived and lands on target.
+   * Early levels are the deliberate exception: their marble radius is CLAMPED to
+   * BASE_MARBLE_RADIUS so starter marbles stay chunky and tactile, which leaves
+   * those vessels roomier than the steady-state target.
+   *
+   * The clamp now binds through level 3 (previously level 2). Correcting the
+   * interior volume model raised the derived radius ~10% at every level, so it
+   * meets the 0.18 ceiling one level later. Nothing is wrong at level 3; it is
+   * simply still in the chunky-marble regime.
    */
   it('holds the fill ratio on target for every radius-derived level', () => {
-    // Levels 1-2 clamp to BASE_MARBLE_RADIUS (chunky early marbles) so they sit
-    // below target by design; level 3+ are fully derived and land on it.
-    for (const level of levels.filter((l) => l >= 3)) {
+    for (const level of levels.filter((l) => l >= 4)) {
       const ratio = getLevelConfig(level).requiredCount / packingCapacity(level);
       expect(ratio).toBeCloseTo(TARGET_FILL_RATIO, 1);
     }
   });
 
-  it('levels 1-2 are intentionally roomier than the steady-state target', () => {
-    for (const level of [1, 2]) {
+  it('clamped early levels are intentionally roomier than the steady-state target', () => {
+    for (const level of [1, 2, 3]) {
       const ratio = getLevelConfig(level).requiredCount / packingCapacity(level);
       expect(ratio).toBeLessThan(TARGET_FILL_RATIO);
       expect(ratio).toBeGreaterThan(0.3);
@@ -74,9 +83,25 @@ describe('marble scale — readability', () => {
   it('vessels widen in marble-units as levels rise (denser look, real packing)', () => {
     const width = (level: number) =>
       getLevelConfig(level).radius / (getMarbleRadius(level) * 2);
+    /**
+     * Thresholds rebased after the capacity-model fix. Correcting interiorVolume()
+     * from a tapered frustum to the cylinder that is actually built raised the
+     * derived marble radius ~10% at every level, so the same vessels measure
+     * slightly FEWER marble-widths across (level 7: 5.07 -> 4.57).
+     *
+     * The property under test is the TREND — vessels must get proportionally wider
+     * in marble units, which is what makes later levels read as dense piles rather
+     * than a handful of big spheres. That is asserted directly below rather than
+     * relying on hand-fitted constants, so the next radius change cannot quietly
+     * invert it.
+     */
     expect(width(3)).toBeGreaterThan(3);
-    expect(width(7)).toBeGreaterThan(5);
-    expect(width(12)).toBeGreaterThan(8);
+    expect(width(7)).toBeGreaterThan(4.4);
+    expect(width(12)).toBeGreaterThan(7);
+    // The trend itself, independent of any fitted number.
+    expect(width(7)).toBeGreaterThan(width(3));
+    expect(width(12)).toBeGreaterThan(width(7));
+    expect(width(20)).toBeGreaterThan(width(12));
   });
 
   it('marbles shrink monotonically as levels rise', () => {

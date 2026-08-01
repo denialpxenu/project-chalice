@@ -158,12 +158,19 @@ describe('getMarbleRadius', () => {
     }
   });
 
-  it('shrinks marbles from level 3 onward, once the clamp stops binding', () => {
-    // The derived radius exceeds the 0.18 cap at levels 1-2, so both clamp to
-    // 0.18. From level 3 the derived value takes over and decreases every level.
-    expect(getMarbleRadius(2)).toBe(0.18);
-    expect(getMarbleRadius(3)).toBeLessThan(0.18);
-    expect(getMarbleRadius(6)).toBeLessThan(getMarbleRadius(3));
+  it('shrinks marbles from level 4 onward, once the clamp stops binding', () => {
+    /**
+     * The derived radius exceeds the 0.18 cap at levels 1-3, so those clamp; from
+     * level 4 the derived value takes over and decreases every level.
+     *
+     * The clamp used to stop binding at level 3. Correcting interiorVolume() to
+     * model the cylinder that is actually built (rather than a tapered frustum)
+     * raised the derived radius ~10%, so it now meets the 0.18 ceiling one level
+     * later. See tests/capacityModel.test.ts.
+     */
+    expect(getMarbleRadius(3)).toBe(0.18);
+    expect(getMarbleRadius(4)).toBeLessThan(0.18);
+    expect(getMarbleRadius(6)).toBeLessThan(getMarbleRadius(4));
   });
 
   it('shrinks marbles monotonically after the inflection level', () => {

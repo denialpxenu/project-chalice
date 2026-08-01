@@ -93,10 +93,29 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
   const doCreate = useCallback(async () => {
     setBusy(true);
     setError(null);
-    const res = await createAndJoinWorld({
-      displayName: vesselName.trim() || null,
-      isPublic,
-    });
+
+    /**
+     * BELT AND BRACES. createAndJoinWorld() is contractually non-throwing (see
+     * tests/createCrash.test.ts), but this callback sits under no error boundary,
+     * so a rejection here would be an unhandled rejection that kills the app --
+     * which is exactly the reported "create vessel crashes the app". The try/catch
+     * costs nothing and converts the worst case from a crash into a message.
+     *
+     * setBusy(false) MUST run on every path, or a failure leaves the button
+     * permanently disabled and the screen looks frozen.
+     */
+    let res: Awaited<ReturnType<typeof createAndJoinWorld>>;
+    try {
+      res = await createAndJoinWorld({
+        displayName: vesselName.trim() || null,
+        isPublic,
+      });
+    } catch (e) {
+      console.warn('[splash] create threw:', e);
+      setBusy(false);
+      setError('Something went wrong creating the vessel.');
+      return;
+    }
     setBusy(false);
 
     if (!res.ok) {
@@ -105,11 +124,13 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
       setError(
         res.reason === 'no_secure_random'
           ? 'Cannot create a vessel securely on this device.'
-          : res.reason === 'offline'
-            ? 'No connection. Try again when online.'
-            : res.reason === 'code_taken'
-              ? 'Could not reserve a code. Try again.'
-              : 'Something went wrong creating the vessel.',
+          : res.reason === 'code_generation'
+            ? 'Could not generate a code. Try again.'
+            : res.reason === 'offline'
+              ? 'No connection. Try again when online.'
+              : res.reason === 'code_taken'
+                ? 'Could not reserve a code. Try again.'
+                : 'Something went wrong creating the vessel.',
       );
       return;
     }
@@ -126,7 +147,16 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
   const doJoinCode = useCallback(async () => {
     setBusy(true);
     setError(null);
-    const res = await joinWorldByCode(codeInput);
+    // Same non-throwing guarantee and same belt-and-braces as doCreate.
+    let res: Awaited<ReturnType<typeof joinWorldByCode>>;
+    try {
+      res = await joinWorldByCode(codeInput);
+    } catch (e) {
+      console.warn('[splash] join threw:', e);
+      setBusy(false);
+      setError('Could not join that vessel.');
+      return;
+    }
     setBusy(false);
     if (!res.ok) {
       setError(
@@ -147,8 +177,20 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
     // listBusy, NOT busy: this runs in the background when join mode opens and
     // must not touch the state the join button and its error message depend on.
     setListBusy(true);
-    setPublicList(await fetchPublicWorlds(25));
-    setListBusy(false);
+    try {
+      setPublicList(await fetchPublicWorlds(25));
+    } catch (e) {
+      /**
+       * Fires automatically on entering join mode, so an unhandled rejection here
+       * would crash the app merely by TAPPING JOIN. Empty list rather than an
+       * error: the typed code path still works, and this is a browse convenience.
+       */
+      console.warn('[splash] public list failed:', e);
+      setPublicList([]);
+    } finally {
+      // finally, or a throw leaves the spinner running forever.
+      setListBusy(false);
+    }
   }, []);
 
   useEffect(() => {

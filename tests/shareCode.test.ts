@@ -212,6 +212,29 @@ describe('normalizeShareCode', () => {
   });
 });
 
+describe('formatShareCode render safety', () => {
+  /**
+   * formatShareCode is called during RENDER (the created-code screen and the vessel
+   * roster interpolate it straight into JSX), so a throw is an instant blank-screen
+   * crash rather than a logged warning. `code.replace` on null threw "Cannot read
+   * properties of null", and the value comes from an RPC field typed as present but
+   * not guaranteed at runtime.
+   */
+  it('returns empty string rather than throwing on null/undefined', () => {
+    expect(formatShareCode(null as unknown as string)).toBe('');
+    expect(formatShareCode(undefined as unknown as string)).toBe('');
+  });
+
+  it('returns empty string for a non-string', () => {
+    expect(formatShareCode(1234 as unknown as string)).toBe('');
+    expect(formatShareCode({} as unknown as string)).toBe('');
+  });
+
+  it('still formats a normal code', () => {
+    expect(formatShareCode('ABCD1234')).toBe('ABCD-1234');
+  });
+});
+
 describe('formatShareCode', () => {
   it('groups into two readable blocks of four', () => {
     expect(formatShareCode('7GQX2M9P')).toBe('7GQX-2M9P');

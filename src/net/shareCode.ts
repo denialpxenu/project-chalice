@@ -103,8 +103,20 @@ export const normalizeShareCode = (input: string): string | null => {
   return cleaned;
 };
 
-/** Insert the display separator: ABCD1234 -> ABCD-1234. */
+/**
+ * Insert the display separator: ABCD1234 -> ABCD-1234.
+ *
+ * Tolerates a null/undefined/non-string input by returning ''.
+ *
+ * This is called during RENDER — the created-code screen and the vessel roster
+ * both interpolate it directly into JSX — so a throw here is not a rejected
+ * promise that logs a warning, it is an immediate render crash with a blank
+ * screen. `code.replace` on null threw "Cannot read properties of null", and the
+ * value arrives from an RPC response field that is typed as present but is not
+ * guaranteed to be at runtime.
+ */
 export const formatShareCode = (code: string): string => {
+  if (typeof code !== 'string' || code.length === 0) return '';
   const bare = code.replace(/-/g, '').toUpperCase();
   const groups: string[] = [];
   for (let i = 0; i < bare.length; i += GROUP_SIZE) {

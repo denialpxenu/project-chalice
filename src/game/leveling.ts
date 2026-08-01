@@ -161,7 +161,7 @@ const vesselScale = (level: number): number => {
 };
 
 /** Piecewise fill target. See the SOLO-INFEASIBILITY table above. */
-const fillTarget = (level: number): number => {
+export const fillTarget = (level: number): number => {
   if (level <= INFLECTION_LEVEL) {
     return BASE_COUNT * Math.pow(level, COUNT_EXP_SLOW);
   }

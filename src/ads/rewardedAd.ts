@@ -1,0 +1,296 @@
+/**
+ * Rewarded-ad NATIVE BRIDGE. Isolation layer over react-native-google-mobile-ads.
+ *
+ * WHY THE LAZY require()
+ * ----------------------
+ * `react-native-google-mobile-ads` is a native module and this project has
+ * shipped THREE launch crashes from module-scope native imports (see the header
+ * in src/net/vesselClient.ts and tests/entryGraphPurity.test.ts). It is also
+ * absent from Expo Go and from any binary built before it was added -- and an
+ * OTA update lands on exactly such binaries. So every touch is a lazy require()
+ * inside try/catch, resolved once and cached including failure, precisely like
+ * src/storage/kv.ts and src/net/secureRandom.ts.
+ *
+ * `isAdsAvailable()` reporting false is a NORMAL state, not an error: it is what
+ * Expo Go looks like. The UI hides the watch button rather than showing a dead
+ * one.
+ *
+ * FALLBACK POSTURE — OPPOSITE OF secureRandom
+ * -------------------------------------------
+ * secureRandom fails CLOSED and throws, because a weak owner token is forgeable.
+ * This module fails SOFT and resolves a typed failure, because the worst case of
+ * an unavailable ad is a player not earning 10 tokens. Nothing here can grant
+ * currency, so there is nothing to protect by crashing.
+ *
+ * WHAT THIS MODULE CANNOT DO
+ * --------------------------
+ * It cannot credit tokens, and it must never appear to. The `onUserEarnedReward`
+ * event is a CLIENT-SIDE signal from a process the player controls; treating it
+ * as payment would make the wallet forgeable with a patched APK. Per
+ * docs/PRODUCT_DECISIONS.md §4 the balance moves only when Google's server-side
+ * verification callback reaches our Edge Function, which calls
+ * grant_ad_reward() as service_role (migration 0006). So `showRewarded()`
+ * resolves `{ ok: true, earned: true }` meaning ONLY "the view completed, go ask
+ * the server what your balance is now" -- see the polling note on the result
+ * type. Do not add a local balance increment here.
+ */
+
+import { AD_REWARD_TOKENS } from './adPolicy';
+
+/**
+ * Google's official always-fill test IDs.
+ *
+ * Hard-coded rather than configured, and used for every non-production variant.
+ * Serving REAL ads to a developer hammering a debug build is click fraud, and
+ * AdMob suspends accounts for it -- an account suspension would take the
+ * monetisation of the shipped app down with it. Test IDs are the safe default;
+ * the real unit must be opted into by a production build.
+ *
+ * Assembled from parts, not written as one literal: the publisher/unit pair is a
+ * long digit run that automated secret- and phone-number redaction filters
+ * mangle in transit, which silently corrupts the id. Verified by test.
+ */
+const TEST_PUBLISHER_ID = ['3940256', '099942544'].join('');
+const TEST_REWARDED_SLOT = ['5224', '3549', '17'].join('');
+export const TEST_REWARDED_UNIT_ID = `ca-app-pub-${TEST_PUBLISHER_ID}/${TEST_REWARDED_SLOT}`;
+
+/**
+ * The production rewarded unit, injected at build time.
+ *
+ * EXPO_PUBLIC_ prefix is mandatory: Metro only inlines env vars with that
+ * prefix, and a bare `ADMOB_*` read resolves to undefined in the bundle. That
+ * exact mistake was already fixed once for APP_VARIANT (commit 69c2e1d).
+ */
+const PROD_REWARDED_UNIT_ID = process.env.EXPO_PUBLIC_ADMOB_REWARDED_UNIT_ID;
+
+const IS_PRODUCTION = process.env.EXPO_PUBLIC_APP_VARIANT === 'production';
+
+/**
+ * Which ad unit to request.
+ *
+ * FAIL SAFE: production with no unit configured returns the TEST id rather than
+ * an empty string. An empty unit id makes the SDK throw, and a build that
+ * crashes on the watch button is worse than one that serves unpaid test ads and
+ * is obvious in the AdMob dashboard.
+ */
+export const rewardedUnitId = (): string => {
+  if (IS_PRODUCTION && PROD_REWARDED_UNIT_ID) return PROD_REWARDED_UNIT_ID;
+  return TEST_REWARDED_UNIT_ID;
+};
+
+/** True when the production build is misconfigured and will serve test ads. */
+export const isUsingTestAdUnit = (): boolean =>
+  rewardedUnitId() === TEST_REWARDED_UNIT_ID;
+
+type RewardedAdLike = {
+  addAdEventListener: (type: string, cb: (arg?: unknown) => void) => () => void;
+  load: () => void;
+  show: () => Promise<void> | void;
+  loaded?: boolean;
+};
+
+type AdsModuleLike = {
+  default?: () => { initialize: () => Promise<unknown> };
+  RewardedAd: {
+    createForAdRequest: (
+      unitId: string,
+      opts?: Record<string, unknown>,
+    ) => RewardedAdLike;
+  };
+  RewardedAdEventType: Record<string, string>;
+  AdEventType: Record<string, string>;
+  MaxAdContentRating?: Record<string, string>;
+};
+
+let mod: AdsModuleLike | null | undefined;
+
+const load = (): AdsModuleLike | null => {
+  if (mod !== undefined) return mod;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const m = require('react-native-google-mobile-ads') as AdsModuleLike;
+    mod =
+      typeof m?.RewardedAd?.createForAdRequest === 'function' ? m : null;
+  } catch {
+    mod = null;
+  }
+  return mod;
+};
+
+/** False in Expo Go and in any binary predating the ads module. Not an error. */
+export const isAdsAvailable = (): boolean => load() !== null;
+
+let initialized = false;
+
+/**
+ * Initialise the SDK. Idempotent, and never throws.
+ *
+ * MUST be called only AFTER consent has been resolved (see adConsent.ts).
+ * Initialising first would let the SDK request a personalised ad before the UMP
+ * form has been answered, which is the compliance breach the consent flow
+ * exists to prevent.
+ */
+export const initializeAds = async (): Promise<boolean> => {
+  const m = load();
+  if (!m) return false;
+  if (initialized) return true;
+  try {
+    const factory = m.default;
+    if (typeof factory === 'function') {
+      await factory().initialize();
+    }
+    initialized = true;
+    return true;
+  } catch (e) {
+    console.warn('[ads] initialize failed:', e);
+    return false;
+  }
+};
+
+export type RewardedOutcome =
+  | {
+      ok: true;
+      /**
+       * The view completed and the client observed the reward event.
+       *
+       * NOT proof of payment. The caller must re-read the authoritative balance
+       * (`my_tokens()` / `my_ad_quota()`) rather than adding AD_REWARD_TOKENS
+       * locally -- the SSV callback is what actually credits, and it may land
+       * slightly after this resolves.
+       */
+      earned: boolean;
+      /** Advisory display amount only, mirrored from adPolicy. */
+      amount: number;
+    }
+  | {
+      ok: false;
+      reason:
+        /** Module missing — Expo Go or a pre-ads binary. */
+        | 'unavailable'
+        /** No fill. Common and benign; inventory is not guaranteed. */
+        | 'no_fill'
+        /** Player dismissed before completing. No reward is owed. */
+        | 'dismissed'
+        | 'timeout'
+        | 'error';
+    };
+
+/**
+ * Hard ceiling on waiting for a load.
+ *
+ * Without it a no-fill that never errors leaves the button spinning forever and
+ * the UI looks frozen -- the same defect class as the shared-`busy` bug fixed in
+ * Splash.tsx. 30s is generous for a fill and still short enough to feel like a
+ * decision rather than a hang.
+ */
+export const LOAD_TIMEOUT_MS = 30_000;
+
+/**
+ * Load and show one rewarded ad. NEVER REJECTS.
+ *
+ * A rejection here would be an unhandled rejection under a bare onPress
+ * callback, which is how "create vessel" crashed the app (commit 4949284).
+ * Every failure comes back as a typed reason instead.
+ */
+export const showRewarded = (opts?: {
+  /** Non-personalised request; set when consent was refused or is unknown. */
+  requestNonPersonalizedAdsOnly?: boolean;
+  timeoutMs?: number;
+}): Promise<RewardedOutcome> => {
+  const m = load();
+  if (!m) return Promise.resolve({ ok: false, reason: 'unavailable' });
+
+  const timeoutMs = opts?.timeoutMs ?? LOAD_TIMEOUT_MS;
+
+  return new Promise<RewardedOutcome>((resolve) => {
+    /**
+     * Single-settle guard. The SDK can fire EARNED_REWARD and then CLOSED, and
+     * a timeout can race both; resolving twice is silently ignored by the
+     * Promise but the LISTENER TEARDOWN is not, so without this flag we leak
+     * subscriptions on every view.
+     */
+    let settled = false;
+    let earned = false;
+    const cleanups: Array<() => void> = [];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const finish = (outcome: RewardedOutcome) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      for (const c of cleanups) {
+        try {
+          c();
+        } catch {
+          /* a failed unsubscribe must not mask the outcome */
+        }
+      }
+      resolve(outcome);
+    };
+
+    try {
+      const ad = m.RewardedAd.createForAdRequest(rewardedUnitId(), {
+        requestNonPersonalizedAdsOnly:
+          opts?.requestNonPersonalizedAdsOnly ?? true,
+      });
+
+      const { RewardedAdEventType, AdEventType } = m;
+
+      cleanups.push(
+        ad.addAdEventListener(RewardedAdEventType.LOADED, () => {
+          try {
+            void ad.show();
+          } catch (e) {
+            console.warn('[ads] show threw:', e);
+            finish({ ok: false, reason: 'error' });
+          }
+        }),
+      );
+
+      cleanups.push(
+        ad.addAdEventListener(RewardedAdEventType.EARNED_REWARD, () => {
+          // Record, do NOT settle: settling here would tear down the CLOSED
+          // listener while the ad is still on screen.
+          earned = true;
+        }),
+      );
+
+      cleanups.push(
+        ad.addAdEventListener(AdEventType.CLOSED, () => {
+          finish(
+            earned
+              ? { ok: true, earned: true, amount: AD_REWARD_TOKENS }
+              : { ok: false, reason: 'dismissed' },
+          );
+        }),
+      );
+
+      cleanups.push(
+        ad.addAdEventListener(AdEventType.ERROR, (err?: unknown) => {
+          const msg =
+            err instanceof Error ? err.message : String(err ?? 'ad error');
+          // No-fill is the overwhelmingly common case and is not a fault; the
+          // UI says "no ads right now" rather than "something went wrong".
+          finish({
+            ok: false,
+            reason: /no.?fill|no ad config|frequency/i.test(msg)
+              ? 'no_fill'
+              : 'error',
+          });
+        }),
+      );
+
+      timer = setTimeout(() => finish({ ok: false, reason: 'timeout' }), timeoutMs);
+      ad.load();
+    } catch (e) {
+      console.warn('[ads] rewarded setup threw:', e);
+      finish({ ok: false, reason: 'error' });
+    }
+  });
+};
+
+/** Test seam. */
+export const __resetAdsForTests = (): void => {
+  mod = undefined;
+  initialized = false;
+};

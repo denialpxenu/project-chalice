@@ -55,3 +55,11 @@ store-assets/
 .env
 .env.local
 .env.*.local
+
+# Google Play service-account key, referenced by eas.json submit.production
+# (serviceAccountKeyPath). It authorises uploads to the Play track for this app;
+# committing it would let anyone who can read the repo publish a release. EAS
+# builds from the git archive, so this MUST be supplied via `eas credentials`
+# or a local path at submit time -- never checked in.
+.secrets/
+*-service-account.json

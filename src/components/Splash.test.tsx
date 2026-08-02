@@ -12,13 +12,13 @@ const textContents = (root: ReactTestInstance): string[] =>
     .filter((c): c is string => typeof c === 'string');
 
 describe('Splash', () => {
-  it('renders the Marbles Generations title and the cooperative subtitle', () => {
+  it('renders the Marble Universe title and the cooperative subtitle', () => {
     let tree!: ReturnType<typeof create>;
     act(() => {
       tree = create(<Splash onStart={() => {}} />);
     });
     const texts = textContents(tree.root);
-    expect(texts).toContain('Marbles Generations');
+    expect(texts).toContain('Marble Universe');
     expect(texts).toContain('Together We Fill The Glass.');
   });
 

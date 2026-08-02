@@ -22,7 +22,7 @@ const CONFIG_PATH = path.join(__dirname, '..', 'app.config.js');
 
 /** Minimal stand-in for the static app.json Expo passes in. */
 const baseConfig = () => ({
-  name: 'Marbles Generations',
+  name: 'Marble Universe',
   slug: 'marbles-generations',
   plugins: ['expo-router'],
   android: { package: 'com.onyxmoon.marblesgenerations' },

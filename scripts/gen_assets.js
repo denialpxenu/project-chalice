@@ -1,5 +1,5 @@
 /**
- * Generate desert-themed app assets for Marbles Generations.
+ * Generate desert-themed app assets for Marble Universe.
  *
  * Scene: a glass vessel holding coloured marbles, standing on a white marble
  * pedestal, in open desert under a clear blue sky.

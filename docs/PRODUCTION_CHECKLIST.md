@@ -1,4 +1,4 @@
-# Production Publishing Checklist — Marbles Generations
+# Production Publishing Checklist — Marble Universe
 
 Status of the road to a Play Store release with ads. Updated 2026-08-02.
 

@@ -1,4 +1,4 @@
-# Marbles Generations
+# Marble Universe
 
 3D cooperative-multiplayer marble physics game (working repo name: `project-chalice`).
 Spun out from Project Marbles to explore:

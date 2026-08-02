@@ -1,5 +1,5 @@
 /**
- * Generate Google Play Console store graphics for Marbles Generations.
+ * Generate Google Play Console store graphics for Marble Universe.
  *
  * Reuses the same procedural desert scene language as scripts/gen_assets.js so
  * the store listing and the installed app icon agree visually.
@@ -278,7 +278,7 @@ function screenshot({ level, inCount, required, rows, marbleScale, banner }) {
   ctx.fillRect(0, 0, W, 150);
   ctx.fillStyle = BLEACH;
   ctx.font = 'bold 52px sans-serif';
-  ctx.fillText('Marbles Generations', 48, 95);
+  ctx.fillText('Marble Universe', 48, 95);
 
   // Level + fill counter
   ctx.font = 'bold 44px sans-serif';

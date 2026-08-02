@@ -1,4 +1,4 @@
-# Backlog — Marbles Generations
+# Backlog — Marble Universe
 
 Requested but not yet built. Newest requests at the top of each section.
 Locked product decisions live in `docs/PRODUCT_DECISIONS.md`.

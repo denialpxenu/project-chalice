@@ -1,8 +1,12 @@
-# Marbles Generations — Agent Operating Notes
+# Marble Universe — Agent Operating Notes
 
 ## What This Is
 A new 3D cooperative-multiplayer marble physics game. Spun out from Project Marbles.
-Shipping name is **Marbles Generations**; the repo/directory is still `project-chalice`.
+Shipping name is **Marble Universe**; the repo/directory is still `project-chalice`,
+the Expo slug is still `marbles-generations`, and the Android package is still
+`com.onyxmoon.marblesgenerations`. Those three are IDENTITY, not branding:
+the slug binds to the EAS project and the package is permanent once published
+to Play. Only the user-facing `name` changed.
 
 ## Product Decisions — READ FIRST
 `docs/PRODUCT_DECISIONS.md` is authoritative for identity, skins, monetization,

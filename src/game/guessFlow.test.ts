@@ -4,6 +4,7 @@ import {
   formatBucketLabel,
   revealVerdict,
   GUESS_WINDOW_CLOSED,
+  GUESS_REFUSAL_DISMISS_MS,
 } from './guessFlow';
 import type { GuessOptions, GuessReveal } from '../net/vesselClient';
 
@@ -77,6 +78,68 @@ describe('shouldPromptGuess', () => {
     expect(
       shouldPromptGuess({ options: opts({ level: 3 }), level: 4, dismissedLevels: [] }),
     ).toBe(false);
+  });
+
+  /**
+   * THE CO-OP RACE. The ladder is fetched when the vessel is empty, so
+   * `options.open` is true, but another player fills the vessel while the modal
+   * is on screen. Prompting then offers a choice the server will refuse, which
+   * is what stranded the player behind an undismissable error sheet.
+   */
+  it('withdraws once the vessel has marbles, even when options say open', () => {
+    expect(
+      shouldPromptGuess({
+        options: opts(),
+        level: 3,
+        dismissedLevels: [],
+        marbleCount: 1,
+      }),
+    ).toBe(false);
+  });
+
+  it('still prompts while the vessel is empty', () => {
+    expect(
+      shouldPromptGuess({
+        options: opts(),
+        level: 3,
+        dismissedLevels: [],
+        marbleCount: 0,
+      }),
+    ).toBe(true);
+  });
+
+  it('prompts when the count is unknown, preserving prior behaviour', () => {
+    // Offline, or before the first snapshot lands. Suppressing on an unknown
+    // count would silently disable the whole mechanic when offline.
+    for (const marbleCount of [null, undefined, NaN]) {
+      expect(
+        shouldPromptGuess({
+          options: opts(),
+          level: 3,
+          dismissedLevels: [],
+          marbleCount,
+        }),
+      ).toBe(true);
+    }
+  });
+
+  it('ignores a negative count rather than treating it as non-empty', () => {
+    // sync.ts uses -1 as a sentinel to force the first payload to be accepted.
+    expect(
+      shouldPromptGuess({
+        options: opts(),
+        level: 3,
+        dismissedLevels: [],
+        marbleCount: -1,
+      }),
+    ).toBe(true);
+  });
+});
+
+describe('GUESS_REFUSAL_DISMISS_MS', () => {
+  it('is long enough to read and short enough not to feel like a hang', () => {
+    expect(GUESS_REFUSAL_DISMISS_MS).toBeGreaterThanOrEqual(1000);
+    expect(GUESS_REFUSAL_DISMISS_MS).toBeLessThanOrEqual(4000);
   });
 });
 

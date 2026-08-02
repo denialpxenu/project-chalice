@@ -1,4 +1,4 @@
-# Multiplayer Setup — Marbles Generations
+# Multiplayer Setup — Marble Universe
 
 The shared-vessel code ships in the APK, but the app **degrades to solo play**
 until the database side exists. Three steps, ~5 minutes total.

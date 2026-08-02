@@ -1,4 +1,4 @@
-# Product Decisions — Marbles Generations
+# Product Decisions — Marble Universe
 
 Authoritative record of locked-in product decisions. Update this file when a
 decision changes; do not rely on chat history.

@@ -201,7 +201,7 @@ describe('physics integration — marbles drop into chalice', () => {
 });
 
 
-describe('per-level marble radius (Marbles Generations shrink lever)', () => {
+describe('per-level marble radius (Marble Universe shrink lever)', () => {
   it('createMarbleBody defaults to MARBLE_RADIUS', () => {
     const world = createWorld();
     const b = createMarbleBody(world, { x: 0, y: 5, z: 0 });

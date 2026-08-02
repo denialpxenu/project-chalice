@@ -363,7 +363,7 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
       {/* Horizon band — sand rising from the bottom of the sky */}
       <View style={styles.horizon} pointerEvents="none" />
 
-      <Text style={styles.splashTitle}>Marbles Generations</Text>
+      <Text style={styles.splashTitle}>Marble Universe</Text>
       <Text style={styles.splashSub}>Together We Fill The Glass.</Text>
 
       <TouchableOpacity style={styles.startButton} testID="start-button" onPress={onStart}>

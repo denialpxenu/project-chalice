@@ -196,7 +196,7 @@ export default function GameScreen() {
         style={[styles.topRow, { top: insets.top + 8 }]}
         pointerEvents="box-none"
       >
-        <Text style={styles.title}>Marbles Generations</Text>
+        <Text style={styles.title}>Marble Universe</Text>
         <View style={styles.topRight} pointerEvents="auto">
           {/* Balance is omitted entirely when unknown (offline / no session)
               rather than shown as 0 — a false zero looks like tokens were lost. */}
@@ -331,12 +331,24 @@ export default function GameScreen() {
         shouldPromptGuess so it never appears for level 1, an already-placed
         guess, a vessel that already has marbles in it, or a level the player
         skipped.
+
+        `marbleCount` is passed LIVE rather than relying on options.open: the
+        ladder is fetched once per level, when the vessel is typically empty, so
+        `open` goes stale the moment a co-op partner drops a marble. Without this
+        the picker stayed up, the submit was refused, and the player was stranded
+        behind the error until they found SKIP.
+
+        Gated on fill.online: offline, fill.current falls back to the LOCAL body
+        count, which the player's own taps inflate without the server having
+        accepted anything. Passing null there keeps the old behaviour rather than
+        suppressing the prompt on a number the server has not confirmed.
       */}
       <GuessPicker
         visible={shouldPromptGuess({
           options: guessOptions,
           level,
           dismissedLevels: dismissedGuessLevels,
+          marbleCount: fill.online ? fill.current : null,
         })}
         options={guessOptions}
         worldId={worldId}

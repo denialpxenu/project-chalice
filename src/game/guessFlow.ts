@@ -28,6 +28,26 @@ import type { GuessOption, GuessOptions, GuessReveal } from '../net/vesselClient
 export const GUESS_WINDOW_CLOSED =
   'Guessing closed — marbles have already been dropped into this vessel.';
 
+/**
+ * How long a refusal stays on screen before the sheet closes ITSELF.
+ *
+ * WHY THIS EXISTS
+ * ---------------
+ * `guess_options` is fetched once per level, and at that moment the vessel is
+ * usually empty, so `open` is true. This is a CO-OP game: other players keep
+ * dropping marbles while the picker sits on screen. By the time the player taps
+ * a bucket the server window may have shut, `submit_guess` refuses, and the
+ * sheet used to show an error and then just... sit there. Nothing dismissed it,
+ * because the refusal path never called `onClose`. The player was stranded
+ * behind a modal over a state they did not cause and cannot fix, and had to find
+ * the SKIP button to reach the vessel.
+ *
+ * A refusal is unrecoverable from here (the guess is immutable and the window is
+ * shut), so the only correct move is to explain and get out of the way. Long
+ * enough to read one sentence, short enough not to feel like a hang.
+ */
+export const GUESS_REFUSAL_DISMISS_MS = 1800;
+
 export type PromptInput = {
   /** Ladder from the server; null for level 1 or when offline. */
   options: GuessOptions | null;
@@ -35,6 +55,18 @@ export type PromptInput = {
   level: number;
   /** Levels where the player chose to skip guessing this session. */
   dismissedLevels: readonly number[];
+  /**
+   * Marbles currently in the vessel, if known.
+   *
+   * The server is the authority on whether the window is open, but `options` is
+   * a SNAPSHOT taken at level change and goes stale the instant a co-op partner
+   * drops a marble. Passing the live count lets the picker withdraw on its own
+   * instead of waiting to be refused — the refusal path still exists as a
+   * backstop for the race, but this stops the player ever seeing it in the
+   * common case. Omit (or pass null) when the count is unknown; the prompt then
+   * behaves exactly as it did before.
+   */
+  marbleCount?: number | null;
 };
 
 /**
@@ -48,12 +80,26 @@ export const shouldPromptGuess = ({
   options,
   level,
   dismissedLevels,
+  marbleCount,
 }: PromptInput): boolean => {
   if (!options) return false;
   if (options.level !== level) return false;
   if (options.alreadyGuessed) return false;
   if (!options.open) return false;
   if (options.buckets.length === 0) return false;
+  /**
+   * Withdraw as soon as the vessel is non-empty, without waiting for a refusal.
+   *
+   * `options.open` was true when fetched, but in co-op another player can fill
+   * the vessel while this modal is on screen. Offering a choice the server will
+   * now reject is what stranded the player behind an undismissable error sheet.
+   * Guarded on `> 0` and on being a real number so an unknown count (null /
+   * undefined / NaN) preserves the previous behaviour rather than suppressing
+   * the prompt outright.
+   */
+  if (typeof marbleCount === 'number' && Number.isFinite(marbleCount) && marbleCount > 0) {
+    return false;
+  }
   return !dismissedLevels.includes(level);
 };
 

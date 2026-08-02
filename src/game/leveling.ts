@@ -1,5 +1,5 @@
 /**
- * Procedural level scaling — "Marbles Generations".
+ * Procedural level scaling — "Marble Universe".
  *
  * Each level has:
  *   radius        — vessel (chalice) opening radius in world units

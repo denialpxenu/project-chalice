@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   StyleSheet,
   View,
@@ -7,7 +7,11 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { submitGuess, type GuessOptions } from '../net/vesselClient';
-import { formatBucketLabel, GUESS_WINDOW_CLOSED } from '../game/guessFlow';
+import {
+  formatBucketLabel,
+  GUESS_WINDOW_CLOSED,
+  GUESS_REFUSAL_DISMISS_MS,
+} from '../game/guessFlow';
 import { MAX_REWARD } from '../game/guessing';
 
 /**
@@ -23,12 +27,19 @@ import { MAX_REWARD } from '../game/guessing';
  * the vessel in one tap. Skip is therefore a visible button, not a dismiss
  * gesture the player has to discover.
  *
- * WHY THE SHEET CLOSES ON A REJECTED SUBMIT
- * -----------------------------------------
+ * WHY THE SHEET CLOSES ITSELF ON A REJECTED SUBMIT
+ * ------------------------------------------------
  * A guess is IMMUTABLE server-side. If submit is refused, it is because a guess
  * already exists or marbles have already been dropped — neither of which the
  * player can act on. Keeping the picker open with an error would invite retries
- * that can never succeed, so the sheet reports what happened and closes.
+ * that can never succeed.
+ *
+ * This used to show the error and then STOP, with nothing dismissing the sheet:
+ * the refusal path never called `onClose`. In co-op that is easy to hit, because
+ * the ladder is fetched when the vessel is empty and another player can fill it
+ * while the modal is on screen. The player was left stranded behind a modal
+ * describing a situation they did not cause, and had to hunt for SKIP to get
+ * out. So the sheet now explains itself and withdraws on a timer.
  *
  * WHY NO BUCKET IS VISUALLY RECOMMENDED
  * -------------------------------------
@@ -58,6 +69,47 @@ export function GuessPicker({
   const [selected, setSelected] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  /**
+   * Held in a ref so the auto-dismiss timer can be cancelled on unmount.
+   *
+   * Without the cleanup, a sheet unmounted during the dismiss window (the level
+   * advances, or the player taps SKIP first) fires `onClose` afterwards against
+   * an unmounted tree — and in this app `onClose` records a per-level dismissal,
+   * so a stray call would silently opt the player out of guessing on whatever
+   * level is on screen by then.
+   */
+  const dismissTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  /** Latest onClose, so the timer never fires a stale closure. */
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(
+    () => () => {
+      if (dismissTimer.current) clearTimeout(dismissTimer.current);
+    },
+    [],
+  );
+
+  /**
+   * Reset when the sheet is re-shown for a new level.
+   *
+   * A stale `error` would otherwise render immediately on the next level's
+   * picker, telling the player guessing was closed when it is in fact open.
+   */
+  useEffect(() => {
+    if (!visible) return;
+    setError(null);
+    setSelected(null);
+    setBusy(false);
+    if (dismissTimer.current) {
+      clearTimeout(dismissTimer.current);
+      dismissTimer.current = null;
+    }
+  }, [visible, options?.level]);
+
   const choose = useCallback(
     async (index: number) => {
       if (busy) return;
@@ -72,11 +124,19 @@ export function GuessPicker({
         return;
       }
       /**
-       * Report and close rather than allowing a retry. The only reasons the
-       * server refuses are unrecoverable from here (guess exists; window shut).
+       * Explain, then WITHDRAW. The refusal is unrecoverable from here (the
+       * guess is immutable and the window is shut), so a retry can never
+       * succeed and leaving the sheet up blocks the vessel behind a modal the
+       * player cannot resolve. SKIP still works during the delay for anyone who
+       * does not want to wait.
        */
       setError(GUESS_WINDOW_CLOSED);
       setSelected(null);
+      if (dismissTimer.current) clearTimeout(dismissTimer.current);
+      dismissTimer.current = setTimeout(() => {
+        dismissTimer.current = null;
+        onCloseRef.current();
+      }, GUESS_REFUSAL_DISMISS_MS);
     },
     [busy, worldId, onClose, onGuessed],
   );

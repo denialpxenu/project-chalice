@@ -1,0 +1,214 @@
+/**
+ * AdMob Server-Side Verification (SSV) callback endpoint.
+ *
+ * ============================================================================
+ * THIS IS THE ONLY THING THAT MAY CREDIT TOKENS FOR AN AD
+ * ============================================================================
+ * docs/PRODUCT_DECISIONS.md §4: ad-reward grants are verified via AdMob SSV,
+ * never on the client's word. src/ads/rewardedAd.ts deliberately cannot move a
+ * balance -- its `onUserEarnedReward` event comes from a process the player
+ * controls, so paying on it would make the wallet forgeable with a patched APK.
+ *
+ * Google calls this URL with a signed query string. We verify an RSA-SHA256
+ * (ECDSA, in practice -- see below) signature against Google's published keys,
+ * and only then call `grant_ad_reward()` as service_role.
+ *
+ * Deploy:
+ *   supabase functions deploy admob-ssv --no-verify-jwt --project-ref <ref>
+ *
+ * `--no-verify-jwt` IS REQUIRED AND IS NOT A SECURITY HOLE.
+ * Google will not and cannot present a Supabase JWT. The endpoint must be
+ * publicly reachable; its authentication is the SIGNATURE, not a bearer token.
+ * Leaving JWT verification on means every callback 401s and no player is ever
+ * paid. Conversely, removing the signature check would make this a free
+ * token-minting URL -- the signature check IS the authentication. Never disable
+ * it "temporarily" to debug.
+ *
+ * Then set the SSV URL in the AdMob console per ad unit:
+ *   https://<ref>.supabase.co/functions/v1/admob-ssv
+ *
+ * KEY VERIFICATION DETAILS THAT ARE EASY TO GET WRONG
+ * ---------------------------------------------------
+ * 1. The signed payload is the query string with `&signature=...&key_id=...`
+ *    REMOVED, i.e. everything before `&signature=`, verbatim. It must NOT be
+ *    re-encoded, re-ordered, or parsed and re-serialised -- URLSearchParams
+ *    normalises `%20` vs `+` and changes byte order, which breaks the
+ *    signature. Slice the raw string.
+ * 2. Google's keys are ECDSA P-256, and the signature is base64URL-encoded
+ *    DER. WebCrypto's ECDSA verify expects RAW (r||s) format, so the DER must
+ *    be converted. Passing DER straight in fails silently as "invalid".
+ * 3. Keys ROTATE. Fetch by `key_id` and cache briefly; a hard-coded key stops
+ *    working without warning.
+ */
+
+// @ts-nocheck -- Deno runtime; this file is not part of the RN tsconfig.
+
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+const KEY_SERVER_URL = 'https://gstatic.com/admob/reward/verifier-keys.json';
+
+/** Short cache. Keys rotate, so this must expire; but re-fetching per callback
+ * adds latency to a request Google will retry if it is slow. */
+const KEY_CACHE_MS = 60 * 60 * 1000;
+let keyCache: { at: number; keys: Map<string, string> } | null = null;
+
+const fetchKeys = async (): Promise<Map<string, string>> => {
+  if (keyCache && Date.now() - keyCache.at < KEY_CACHE_MS) return keyCache.keys;
+  const res = await fetch(KEY_SERVER_URL);
+  if (!res.ok) throw new Error(`key server ${res.status}`);
+  const body = await res.json();
+  const keys = new Map<string, string>();
+  for (const k of body.keys ?? []) {
+    // `pem` is the field name; `base64` appears in older docs. Accept either.
+    keys.set(String(k.keyId), k.pem ?? k.base64);
+  }
+  keyCache = { at: Date.now(), keys };
+  return keys;
+};
+
+const b64urlToBytes = (s: string): Uint8Array => {
+  const b64 = s.replace(/-/g, '+').replace(/_/g, '/');
+  const pad = b64.length % 4 ? '='.repeat(4 - (b64.length % 4)) : '';
+  const bin = atob(b64 + pad);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+  return out;
+};
+
+const pemToBytes = (pem: string): Uint8Array =>
+  b64urlToBytes(
+    pem
+      .replace(/-----BEGIN [^-]+-----/g, '')
+      .replace(/-----END [^-]+-----/g, '')
+      .replace(/\s+/g, ''),
+  );
+
+/**
+ * DER (SEQUENCE of two INTEGERs) -> raw r||s, 32 bytes each for P-256.
+ *
+ * DER INTEGERs are signed and minimally encoded: a leading 0x00 is prepended
+ * when the high bit is set, and leading zeros are stripped otherwise. So each
+ * component must be left-padded to exactly 32 bytes, not merely copied.
+ */
+const derToRaw = (der: Uint8Array): Uint8Array => {
+  let i = 0;
+  if (der[i++] !== 0x30) throw new Error('bad DER: no SEQUENCE');
+  // Length byte; long form (0x81) appears for some signatures.
+  if (der[i] & 0x80) i += 1 + (der[i] & 0x7f);
+  else i += 1;
+
+  const readInt = (): Uint8Array => {
+    if (der[i++] !== 0x02) throw new Error('bad DER: no INTEGER');
+    const len = der[i++];
+    let v = der.slice(i, i + len);
+    i += len;
+    while (v.length > 32 && v[0] === 0x00) v = v.slice(1);
+    const p = new Uint8Array(32);
+    p.set(v, 32 - v.length);
+    return p;
+  };
+
+  const r = readInt();
+  const s = readInt();
+  const out = new Uint8Array(64);
+  out.set(r, 0);
+  out.set(s, 32);
+  return out;
+};
+
+const verify = async (
+  pem: string,
+  payload: string,
+  sigB64Url: string,
+): Promise<boolean> => {
+  const key = await crypto.subtle.importKey(
+    'spki',
+    pemToBytes(pem),
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    false,
+    ['verify'],
+  );
+  return crypto.subtle.verify(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    key,
+    derToRaw(b64urlToBytes(sigB64Url)),
+    new TextEncoder().encode(payload),
+  );
+};
+
+Deno.serve(async (req: Request) => {
+  const url = new URL(req.url);
+  const raw = url.search.startsWith('?') ? url.search.slice(1) : url.search;
+
+  /**
+   * Slice the payload out of the RAW query string. Reconstructing it from
+   * URLSearchParams normalises encoding and ordering and breaks the signature.
+   */
+  const sigAt = raw.indexOf('&signature=');
+  if (sigAt < 0) return new Response('missing signature', { status: 400 });
+  const payload = raw.slice(0, sigAt);
+
+  const q = url.searchParams;
+  const signature = q.get('signature') ?? '';
+  const keyId = q.get('key_id') ?? '';
+  const userId = q.get('user_id') ?? '';
+  const transactionId = q.get('transaction_id') ?? '';
+  const adUnit = q.get('ad_unit');
+  const customData = q.get('custom_data');
+
+  try {
+    const keys = await fetchKeys();
+    const pem = keys.get(keyId);
+    if (!pem) return new Response('unknown key_id', { status: 400 });
+
+    if (!(await verify(pem, payload, signature))) {
+      // 403, not 500: a bad signature is a forged or corrupted callback and
+      // must not be retried.
+      return new Response('bad signature', { status: 403 });
+    }
+
+    if (!userId || !transactionId) {
+      return new Response('missing user_id/transaction_id', { status: 400 });
+    }
+
+    /**
+     * SERVICE ROLE. grant_ad_reward() is revoked from PUBLIC/anon/authenticated
+     * (migration 0006) precisely so that only this path can reach it.
+     */
+    const sb = createClient(
+      Deno.env.get('SUPABASE_URL')!,
+      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
+      { auth: { persistSession: false } },
+    );
+
+    const { data, error } = await sb.rpc('grant_ad_reward', {
+      p_user_id: userId,
+      p_transaction_id: transactionId,
+      p_ad_unit_id: adUnit,
+      p_custom_data: customData,
+    });
+
+    if (error) {
+      // 500 so Google RETRIES: a transient DB failure should not lose a
+      // legitimately earned reward. Safe because transaction_id is UNIQUE, so
+      // the retry cannot double-pay.
+      console.error('[admob-ssv] grant failed:', error);
+      return new Response('grant failed', { status: 500 });
+    }
+
+    /**
+     * 200 for 'duplicate' and 'capped' as well as 'granted'. Both are
+     * TERMINAL decisions, and a non-2xx would make Google retry forever on a
+     * callback we will never honour.
+     */
+    const row = Array.isArray(data) ? data[0] : data;
+    console.log('[admob-ssv]', transactionId, row?.out_reason);
+    return new Response(JSON.stringify(row ?? {}), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  } catch (e) {
+    console.error('[admob-ssv] error:', e);
+    return new Response('error', { status: 500 });
+  }
+});

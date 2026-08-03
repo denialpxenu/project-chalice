@@ -151,7 +151,13 @@ Deno.serve(async (req: Request) => {
   const q = url.searchParams;
   const signature = q.get('signature') ?? '';
   const keyId = q.get('key_id') ?? '';
-  const userId = q.get('user_id') ?? '';
+  /**
+   * This is the SERVER-ISSUED NONCE from open_ad_reward_ticket(), not a user
+   * id. AdMob echoes back whatever the client set as `userId`, and the client
+   * is untrusted -- see src/ads/ssvIdentity.ts. grant_ad_reward() resolves the
+   * beneficiary from this nonce and accepts no user id at all.
+   */
+  const nonce = q.get('user_id') ?? '';
   const transactionId = q.get('transaction_id') ?? '';
   const adUnit = q.get('ad_unit');
   const customData = q.get('custom_data');
@@ -167,8 +173,28 @@ Deno.serve(async (req: Request) => {
       return new Response('bad signature', { status: 403 });
     }
 
-    if (!userId || !transactionId) {
+    if (!nonce || !transactionId) {
       return new Response('missing user_id/transaction_id', { status: 400 });
+    }
+
+    /**
+     * Shape-check before hitting the DB. Mirrors assertNonceShape() in
+     * src/ads/ssvIdentity.ts and the CHECK constraint in migration 0008. A
+     * callback whose userId is a bare uuid means an OLD BUILD is in the field
+     * still passing session.user.id -- log it distinctly, because it looks
+     * identical to a forgery otherwise.
+     */
+    if (!/^rw_[0-9a-f]{64}$/.test(nonce)) {
+      console.warn('[admob-ssv] rejecting non-nonce user_id (stale client build?)', {
+        transactionId,
+        length: nonce.length,
+      });
+      // 200, not 4xx: this is terminal. Google must not retry a callback we
+      // will never honour.
+      return new Response(JSON.stringify({ out_granted: false, out_reason: 'invalid_ticket' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
     }
 
     /**
@@ -182,7 +208,7 @@ Deno.serve(async (req: Request) => {
     );
 
     const { data, error } = await sb.rpc('grant_ad_reward', {
-      p_user_id: userId,
+      p_nonce: nonce,
       p_transaction_id: transactionId,
       p_ad_unit_id: adUnit,
       p_custom_data: customData,

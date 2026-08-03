@@ -198,11 +198,32 @@ try {
   );
   createdUser = true;
 
-  // --- no signature -> 400 ------------------------------------------------
+  // --- AdMob's "Verify URL" probe must not move money ---------------------
+  // Status codes for the probe are covered by scripts/verify_ssv_contract.ts
+  // (which needs no DB). What only THIS harness can prove is that an unsigned
+  // probe naming a REAL user does not change that user's real balance.
   {
-    const r = await call('user_id=rw_x&transaction_id=t1');
-    if (r.status === 400) ok('missing signature -> 400');
-    else bad(`missing signature -> ${r.status}, expected 400`);
+    const before = await pgExec(
+      `SELECT COALESCE(balance,0) AS b FROM public.player_tokens WHERE user_id=$1`,
+      [TEST_USER],
+    );
+    await call(`user_id=${TEST_USER}&transaction_id=probe-should-not-pay`);
+    const after = await pgExec(
+      `SELECT COALESCE(balance,0) AS b FROM public.player_tokens WHERE user_id=$1`,
+      [TEST_USER],
+    );
+    if ((before[0]?.b ?? 0) === (after[0]?.b ?? 0)) ok('unsigned probe naming a real user pays nothing');
+    else bad(`UNSIGNED PROBE PAID OUT: ${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
+  }
+
+  // --- signature PRESENT but wrong -> still rejected -----------------------
+  // The distinction that matters: absent signature = probe (200, no grant);
+  // present-but-invalid = forgery attempt (403). Never conflate them.
+  {
+    const payload = 'reward_amount=10&transaction_id=t1b&user_id=rw_x';
+    const r = await call(`${payload}&signature=&key_id=${KEY_ID}`);
+    if (r.status === 403 || r.status === 400) ok(`empty signature value -> ${r.status} (not a grant)`);
+    else bad(`empty signature value -> ${r.status}, must not be 200`);
   }
 
   // --- unknown key_id -> 400 ---------------------------------------------

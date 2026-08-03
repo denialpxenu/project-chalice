@@ -1,0 +1,248 @@
+/**
+ * HTTP-CONTRACT tests for admob-ssv. No database required.
+ *
+ * WHY SEPARATE FROM verify_ssv_function.ts
+ * ----------------------------------------
+ * That harness seeds `auth.users` and therefore needs the DB password. These
+ * checks only care about status codes and response bodies, which is exactly what
+ * the AdMob console cares about -- so they must remain runnable when DB
+ * credentials are rotated or unavailable. Losing the ability to check the
+ * console contract because a password changed would be the wrong trade.
+ *
+ * The RPC is stubbed at the supabase-js boundary: any grant attempt is recorded
+ * and refused, so these tests also PROVE a request that should not pay does not
+ * even try.
+ *
+ * Usage: ~/.deno/bin/deno run -A --config supabase/functions/deno.json \
+ *          scripts/verify_ssv_contract.ts
+ */
+
+const fails: string[] = [];
+const ok = (m: string) => console.log(`  PASS  ${m}`);
+const bad = (m: string) => {
+  console.log(`  FAIL  ${m}`);
+  fails.push(m);
+};
+
+// ---------------------------------------------------------------------------
+// Local stand-in for Google's signing key.
+// ---------------------------------------------------------------------------
+const KEY_ID = '3335741209';
+const kp = await crypto.subtle.generateKey(
+  { name: 'ECDSA', namedCurve: 'P-256' },
+  true,
+  ['sign', 'verify'],
+);
+const spki = await crypto.subtle.exportKey('spki', kp.publicKey);
+const b64 = btoa(String.fromCharCode(...new Uint8Array(spki)));
+const pem = `-----BEGIN PUBLIC KEY-----\n${b64.replace(/(.{64})/g, '$1\n')}\n-----END PUBLIC KEY-----`;
+
+const rawToDer = (raw: Uint8Array): Uint8Array => {
+  const enc = (b: Uint8Array) => {
+    let i = 0;
+    while (i < b.length - 1 && b[i] === 0) i += 1;
+    let v = b.slice(i);
+    if (v[0] & 0x80) v = new Uint8Array([0, ...v]);
+    return new Uint8Array([0x02, v.length, ...v]);
+  };
+  const r = enc(raw.slice(0, 32));
+  const s = enc(raw.slice(32, 64));
+  const body = new Uint8Array([...r, ...s]);
+  return new Uint8Array([0x30, body.length, ...body]);
+};
+const b64url = (b: Uint8Array) =>
+  btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const sign = async (payload: string): Promise<string> => {
+  const raw = new Uint8Array(
+    await crypto.subtle.sign(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      kp.privateKey,
+      new TextEncoder().encode(payload),
+    ),
+  );
+  return b64url(rawToDer(raw));
+};
+
+// ---------------------------------------------------------------------------
+// Intercept the key server AND the Supabase REST call. Any grant attempt is
+// recorded and refused -- so "did it try to pay?" is directly observable.
+// ---------------------------------------------------------------------------
+let grantAttempts = 0;
+const realFetch = globalThis.fetch;
+globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  if (url.includes('verifier-keys.json')) {
+    return Promise.resolve(
+      new Response(JSON.stringify({ keys: [{ keyId: KEY_ID, pem }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+  }
+  if (url.includes('/rest/v1/rpc/grant_ad_reward')) {
+    grantAttempts += 1;
+    return Promise.resolve(
+      new Response(JSON.stringify([{ out_granted: false, out_reason: 'stubbed' }]), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+  }
+  return realFetch(input as never, init);
+}) as typeof fetch;
+
+Deno.env.set('SUPABASE_URL', 'https://stub.supabase.co');
+Deno.env.set('SUPABASE_SERVICE_ROLE_KEY', 'stub-service-key');
+
+let handler: ((req: Request) => Promise<Response> | Response) | null = null;
+const realServe = Deno.serve;
+// deno-lint-ignore no-explicit-any
+(Deno as any).serve = (a: any, b?: any) => {
+  handler = typeof a === 'function' ? a : b;
+  return {
+    finished: Promise.resolve(),
+    shutdown: () => Promise.resolve(),
+    ref() {},
+    unref() {},
+    addr: { transport: 'tcp', hostname: '127.0.0.1', port: 0 },
+  } as never;
+};
+await import('../supabase/functions/admob-ssv/index.ts');
+// deno-lint-ignore no-explicit-any
+(Deno as any).serve = realServe;
+
+if (!handler) {
+  console.error('index.ts did not call Deno.serve');
+  Deno.exit(1);
+}
+const call = (qs: string) =>
+  handler!(new Request(`https://local/admob-ssv${qs ? `?${qs}` : ''}`));
+
+const NONCE = `rw_${'a'.repeat(64)}`;
+
+// ---------------------------------------------------------------------------
+// 1. THE ADMOB CONSOLE CONTRACT.
+//
+// "Set up and verify callback URL" sends an UNSIGNED probe and refuses to save
+// the URL unless it returns 200. The original handler returned 400 ("missing
+// signature"), so the console showed:
+//   "Your server returned HTTP response code 400."
+//
+// 200 here is NOT a weakening. No signature -> no verification -> NO GRANT. The
+// status code is a health check, not an authorisation.
+// ---------------------------------------------------------------------------
+{
+  grantAttempts = 0;
+  const r = await call('');
+  if (r.status === 200) ok('unsigned probe (bare URL) -> 200 — AdMob can save the URL');
+  else bad(`unsigned probe -> ${r.status}, expected 200 (console refuses to save otherwise)`);
+  if (grantAttempts === 0) ok('unsigned probe did not attempt a grant');
+  else bad(`unsigned probe attempted ${grantAttempts} grant(s)`);
+}
+
+{
+  // The console optionally includes its example user id / custom data.
+  grantAttempts = 0;
+  const r = await call('user_id=userid_1234567&custom_data=EXAMPLE_CUSTOM_DATA_STRING');
+  if (r.status === 200) ok('unsigned probe with test user_id/custom_data -> 200');
+  else bad(`unsigned probe with test params -> ${r.status}, expected 200`);
+  if (grantAttempts === 0) ok('probe with a plausible user id still attempted no grant');
+  else bad(`probe attempted ${grantAttempts} grant(s)`);
+}
+
+{
+  // A probe carrying a REAL-shaped nonce must still not pay.
+  grantAttempts = 0;
+  const r = await call(`user_id=${NONCE}&transaction_id=probe-1`);
+  if (r.status === 200) ok('unsigned probe with a valid-shaped nonce -> 200');
+  else bad(`unsigned probe with nonce -> ${r.status}`);
+  if (grantAttempts === 0) ok('unsigned probe with a valid-shaped nonce attempted no grant');
+  else bad(`UNSIGNED PROBE TRIED TO PAY: ${grantAttempts} attempt(s)`);
+}
+
+// ---------------------------------------------------------------------------
+// 2. A PRESENT-BUT-INVALID signature is a forgery attempt, not a probe.
+//    These must never be 200, and must never reach the grant.
+// ---------------------------------------------------------------------------
+{
+  const payload = 'ad_unit=1&reward_amount=10&transaction_id=t-bad&user_id=' + NONCE;
+  const cases: Record<string, string> = {
+    'wrong signature': await sign('a totally different payload'),
+    'garbage DER': 'MEUCIQDaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaAIgaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    'truncated DER': 'MEQCIAA',
+    'not DER': 'AAAA',
+    'not base64': '!!!!',
+  };
+  for (const [label, sig] of Object.entries(cases)) {
+    grantAttempts = 0;
+    const r = await call(`${payload}&signature=${sig}&key_id=${KEY_ID}`);
+    if (r.status === 403) ok(`${label} -> 403`);
+    else bad(`${label} -> ${r.status}, expected 403`);
+    if (grantAttempts !== 0) bad(`${label} reached the grant (${grantAttempts} attempts)`);
+  }
+}
+
+{
+  // TAMPERED payload: the signature is valid for the ORIGINAL text, so this is
+  // the real attack -- inflate reward_amount after signing.
+  grantAttempts = 0;
+  const payload = `ad_unit=1&reward_amount=10&transaction_id=t-tamper&user_id=${NONCE}`;
+  const sig = await sign(payload);
+  const r = await call(
+    `${payload.replace('reward_amount=10', 'reward_amount=9999')}&signature=${sig}&key_id=${KEY_ID}`,
+  );
+  if (r.status === 403) ok('tampered reward_amount -> 403');
+  else bad(`TAMPERED PAYLOAD ACCEPTED: ${r.status}`);
+  if (grantAttempts !== 0) bad('tampered payload reached the grant');
+}
+
+{
+  // An empty signature VALUE is not the same as an absent signature parameter.
+  // Absent = probe. Present-but-empty = malformed callback.
+  grantAttempts = 0;
+  const r = await call(`reward_amount=10&transaction_id=t-empty&user_id=${NONCE}&signature=&key_id=${KEY_ID}`);
+  if (r.status !== 200) ok(`empty signature value -> ${r.status} (not treated as a probe)`);
+  else bad('empty signature value returned 200 — conflated with a probe');
+  if (grantAttempts !== 0) bad('empty signature reached the grant');
+}
+
+{
+  grantAttempts = 0;
+  const payload = `reward_amount=10&transaction_id=t-key&user_id=${NONCE}`;
+  const r = await call(`${payload}&signature=${await sign(payload)}&key_id=999999`);
+  if (r.status === 400) ok('unknown key_id -> 400');
+  else bad(`unknown key_id -> ${r.status}, expected 400`);
+  if (grantAttempts !== 0) bad('unknown key_id reached the grant');
+}
+
+// ---------------------------------------------------------------------------
+// 3. A VALID signed callback must reach the grant. Without this, everything
+//    above could be satisfied by a handler that always refuses.
+// ---------------------------------------------------------------------------
+{
+  grantAttempts = 0;
+  const payload =
+    `ad_network=5450213213286189855&ad_unit=1234567890&reward_amount=10` +
+    `&reward_item=tokens&timestamp=${Date.now()}&transaction_id=t-good&user_id=${NONCE}`;
+  const r = await call(`${payload}&signature=${await sign(payload)}&key_id=${KEY_ID}`);
+  if (r.status === 200) ok('valid signed callback -> 200');
+  else bad(`valid signed callback -> ${r.status}, expected 200`);
+  if (grantAttempts === 1) ok('valid signed callback reached grant_ad_reward exactly once');
+  else bad(`valid callback made ${grantAttempts} grant attempts, expected 1`);
+}
+
+{
+  // A stale client build passing a bare uuid: terminal, so Google stops
+  // retrying, and must not reach the grant.
+  grantAttempts = 0;
+  const uuid = crypto.randomUUID();
+  const payload = `ad_unit=1&reward_amount=10&transaction_id=t-stale&user_id=${uuid}`;
+  const r = await call(`${payload}&signature=${await sign(payload)}&key_id=${KEY_ID}`);
+  if (r.status === 200) ok('signed callback with bare uuid -> 200 (terminal)');
+  else bad(`signed callback with bare uuid -> ${r.status}, expected 200`);
+  if (grantAttempts === 0) ok('bare uuid rejected before the grant');
+  else bad('bare uuid reached the grant — nonce shape check missing');
+}
+
+console.log(fails.length ? `\n${fails.length} CHECK(S) FAILED` : `\nall checks passed`);
+Deno.exit(fails.length ? 1 : 0);

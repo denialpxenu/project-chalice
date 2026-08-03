@@ -164,6 +164,16 @@ const verify = async (
   );
 };
 
+/**
+ * True when a `signature` parameter is present at all, in any position.
+ *
+ * Distinct from the `&signature=` slice used to recover the signed payload: that
+ * slice fails if `signature` happens to be the FIRST parameter, and we must not
+ * mistake such a request for an unsigned health probe. A caller who supplied a
+ * signature is attempting a callback and must never get a 200 "healthy".
+ */
+const q_signature = (url: URL): boolean => url.searchParams.has('signature');
+
 Deno.serve(async (req: Request) => {
   const url = new URL(req.url);
   const raw = url.search.startsWith('?') ? url.search.slice(1) : url.search;
@@ -173,7 +183,61 @@ Deno.serve(async (req: Request) => {
    * URLSearchParams normalises encoding and ordering and breaks the signature.
    */
   const sigAt = raw.indexOf('&signature=');
-  if (sigAt < 0) return new Response('missing signature', { status: 400 });
+
+  /**
+   * NO SIGNATURE PARAMETER AT ALL => this is a HEALTH PROBE, answer 200.
+   *
+   * The AdMob console's "Set up and verify callback URL" button sends an
+   * unsigned request and REFUSES TO SAVE THE URL unless it returns 200. This
+   * endpoint originally returned 400 ("missing signature"), which produced:
+   *
+   *     Your server returned HTTP response code 400. Fix the error and then
+   *     try again.
+   *
+   * ...and the SSV URL could never be saved, so no ad unit would ever call us
+   * and no player would ever be paid.
+   *
+   * THIS IS NOT A WEAKENING OF THE SECURITY MODEL. Read carefully:
+   *
+   *   - No signature means no verification, which means we NEVER reach
+   *     grant_ad_reward(). Nothing can be credited on this path. The early
+   *     return below is before any DB access whatsoever.
+   *   - The status code is a LIVENESS answer ("this endpoint exists and is
+   *     healthy"), not an authorisation decision.
+   *   - A signature that is PRESENT but wrong or malformed still returns 403,
+   *     and a valid one still has to pass ECDSA verification against Google's
+   *     published key. Those paths are untouched.
+   *
+   * So the only thing that changed is the status code on a request that was
+   * never going to pay anyone. Enforced by scripts/verify_ssv_contract.ts,
+   * which asserts both the 200 AND that zero grant attempts occur.
+   *
+   * Deliberately checked BEFORE anything else, including the key fetch: a probe
+   * must not depend on gstatic being reachable, or a Google CDN blip would make
+   * the console refuse a URL that is in fact fine.
+   */
+  if (sigAt < 0 && !q_signature(url)) {
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        service: 'admob-ssv',
+        message:
+          'Healthy. This endpoint requires a signed AdMob SSV callback; ' +
+          'unsigned requests are acknowledged but never credit tokens.',
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  }
+
+  if (sigAt < 0) {
+    // `signature` exists but not in the `&signature=` form we slice on (e.g. it
+    // is the FIRST parameter). Cannot establish the signed payload, so this is a
+    // malformed callback rather than a probe.
+    return new Response('malformed callback: signature must not be the first parameter', {
+      status: 400,
+    });
+  }
+
   const payload = raw.slice(0, sigAt);
 
   const q = url.searchParams;

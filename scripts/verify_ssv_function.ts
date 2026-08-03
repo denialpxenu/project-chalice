@@ -160,6 +160,10 @@ const callbackQS = async (nonce: string, txn: string) => {
 // ---------------------------------------------------------------------------
 // 5. Tests.
 // ---------------------------------------------------------------------------
+/** A shape-valid nonce that was never issued. Used where we want to get PAST
+ *  the shape check and exercise signature handling. */
+const NONCE_SHAPED = `rw_${'a'.repeat(64)}`;
+
 const TEST_USER = crypto.randomUUID();
 let createdUser = false;
 
@@ -216,6 +220,25 @@ try {
     const r = await call(`${payload.replace('amount=10', 'amount=9999')}&signature=${sig}&key_id=${KEY_ID}`);
     if (r.status === 403) ok('tampered reward_amount -> 403 (signature enforced)');
     else bad(`TAMPERED PAYLOAD ACCEPTED: ${r.status}, expected 403`);
+  }
+
+  // --- MALFORMED signature -> 403, not 500 --------------------------------
+  // A signature that is not valid DER throws inside derToRaw. If that escapes
+  // to the outer catch it becomes a 500, and Google RETRIES a callback that can
+  // never succeed -- forever, on every retry schedule. A malformed signature is
+  // unverifiable, which is the same terminal condition as a wrong one: 403.
+  {
+    for (const [label, sig] of Object.entries({
+      'garbage DER': 'MEUCIQDaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaAIgaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      'truncated DER': 'MEQCIAA',
+      'not DER at all': 'AAAA',
+      'not even base64': '!!!!',
+    })) {
+      const payload = `ad_unit=1&reward_amount=10&transaction_id=t-mal&user_id=${NONCE_SHAPED}`;
+      const r = await call(`${payload}&signature=${sig}&key_id=${KEY_ID}`);
+      if (r.status === 403) ok(`malformed signature (${label}) -> 403`);
+      else bad(`malformed signature (${label}) -> ${r.status}, expected 403 (500 makes Google retry forever)`);
+    }
   }
 
   // --- valid signature, non-nonce user_id -> 200 invalid_ticket ----------

@@ -45,7 +45,16 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-const KEY_SERVER_URL = 'https://gstatic.com/admob/reward/verifier-keys.json';
+/**
+ * Google's rewarded-ad verifier keys.
+ *
+ * NOTE THE `www.`: the apex `gstatic.com/admob/...` answers with a 301 to
+ * `www.gstatic.com`. fetch() follows it today, so the bare host works by
+ * accident -- but a redirect on the critical path is a needless dependency, and
+ * a redirect that ever returns HTML instead of JSON makes every callback 500.
+ * Pinned to the canonical host.
+ */
+const KEY_SERVER_URL = 'https://www.gstatic.com/admob/reward/verifier-keys.json';
 
 /** Short cache. Keys rotate, so this must expire; but re-fetching per callback
  * adds latency to a request Google will retry if it is slow. */
@@ -128,10 +137,29 @@ const verify = async (
     false,
     ['verify'],
   );
+
+  /**
+   * A malformed signature must return FALSE, not throw.
+   *
+   * derToRaw() and atob() both throw on input that is not well-formed DER /
+   * base64. If that escapes, the outer handler turns it into a 500 -- and
+   * Google RETRIES 5xx. A callback with a corrupt signature can never succeed,
+   * so a 500 means retrying forever on every retry schedule, for a request we
+   * will never honour. Unverifiable is the same terminal condition as wrong:
+   * both must reach the 403 path.
+   */
+  let sig: Uint8Array;
+  try {
+    sig = derToRaw(b64urlToBytes(sigB64Url));
+  } catch (e) {
+    console.warn('[admob-ssv] malformed signature encoding:', (e as Error).message);
+    return false;
+  }
+
   return crypto.subtle.verify(
     { name: 'ECDSA', hash: 'SHA-256' },
     key,
-    derToRaw(b64urlToBytes(sigB64Url)),
+    sig,
     new TextEncoder().encode(payload),
   );
 };

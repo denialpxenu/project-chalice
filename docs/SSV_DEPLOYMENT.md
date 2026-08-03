@@ -158,15 +158,42 @@ curl -s -o /dev/null -w '%{http_code}\n' \
   -X POST https://frtedkwjcdmlsukxstrv.supabase.co/functions/v1/admob-ssv
 ```
 
-**400 is success.** It means the handler ran and rejected a request with no
-signature.
+**200 is success**, from v3 onward.
+
+> **Corrects earlier guidance in this doc.** v1/v2 returned **400** on an
+> unsigned request, and I described that as success. It is fine for a curl health
+> check but **wrong for the AdMob console**, which sends an unsigned probe and
+> **refuses to save the SSV URL** unless it gets 200 — it reported
+> `Your server returned HTTP response code 400`. An endpoint the ad platform
+> cannot be pointed at is not healthy. Fixed in v3.
 
 | Code | Meaning |
 |---|---|
-| **400** | ✅ deployed and working |
+| **200** | ✅ deployed and working (health-probe response) |
 | 404 | not deployed |
 | 401 | you omitted `--no-verify-jwt` |
 | 500 | deployed but env vars missing |
+
+The 200 does **not** weaken anything: no signature means no verification, so
+`grant_ad_reward()` is never reached. Confirm the security paths still reject:
+
+```bash
+# present-but-garbage signature must be 403, NOT 200
+KID=$(curl -s https://www.gstatic.com/admob/reward/verifier-keys.json \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["keys"][0]["keyId"])')
+curl -s -o /dev/null -w '%{http_code}\n' -X POST \
+  "https://frtedkwjcdmlsukxstrv.supabase.co/functions/v1/admob-ssv?ad_unit=1&reward_amount=10&transaction_id=t&user_id=rw_$(printf 'a%.0s' {1..64})&signature=AAAA&key_id=$KID"
+```
+
+Or run the whole contract suite, which needs **no database**:
+
+```bash
+~/.deno/bin/deno run -A --config supabase/functions/deno.json \
+  scripts/verify_ssv_contract.ts    # 18 checks
+```
+
+It counts grant attempts as well as status codes, so it proves an unsigned probe
+never even tries to pay.
 
 `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are injected automatically — do
 not set them manually.

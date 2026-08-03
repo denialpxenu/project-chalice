@@ -36,6 +36,18 @@ const FORBIDDEN = [
   // only. Note it must FAIL CLOSED rather than fall back to Math.random, because
   // share codes and owner tokens are bearer capabilities.
   'expo-crypto',
+  /**
+   * AdMob native SDK. Added 2026-08-03 after the ad-offer feature put
+   * `src/ads/*` into the launch graph for the first time (app/index.tsx needs
+   * `watchRewardedAd` for the offer sheet's onPress).
+   *
+   * `adConsent.ts` and `rewardedAd.ts` already lazy-require it correctly, but
+   * nothing was ENFORCING that, so a future static import would have silently
+   * reintroduced a launch crash. The whole point of this guard is that the
+   * failure mode is a blank grey surface with a fully green test suite — Jest
+   * runs on Node with jest-expo mocks, so it cannot see it.
+   */
+  'react-native-google-mobile-ads',
 ];
 
 const readIfExists = (p: string): string | null =>

@@ -31,7 +31,42 @@
 
 import { isAdsAvailable, showRewarded } from './rewardedAd';
 import { ssvUserIdFor } from './ssvIdentity';
-import { openAdRewardTicket, fetchTokenBalance } from '../net/vesselClient';
+
+/**
+ * `vesselClient` is loaded LAZILY, inside the flow, not at module scope.
+ *
+ * ============================================================================
+ * WHY — THIS CAUSED A GREY SCREEN ON DEVICE (2026-08-03)
+ * ============================================================================
+ * `app/index.tsx` imports this module statically (it needs `watchRewardedAd` for
+ * the offer sheet's onPress). A static `import ... from '../net/vesselClient'`
+ * here therefore dragged the ENTIRE Supabase client — plus
+ * `react-native-url-polyfill`, `@react-native-async-storage/async-storage` and
+ * `expo-secure-store` — into the LAUNCH import graph.
+ *
+ * That is precisely what `tests/entryGraphPurity.test.ts` exists to forbid: those
+ * modules throw at require() time inside Hermes when their native bridge is not
+ * ready, before React renders a frame, and the result is a blank/grey surface
+ * rather than an error. The guard did not catch it because it only crawls
+ * relative imports from `app/`, and it had no entry for the ads modules.
+ *
+ * Jest cannot see this either: under Node every polyfill exists and jest-expo
+ * mocks the natives, so all 707 tests passed against a bundle that grey-screened
+ * on launch.
+ *
+ * Keep this lazy. The functions are only ever called from an onPress, long after
+ * the bridge is up, so there is no cost to deferring them — and `watchRewardedAd`
+ * already catches everything and resolves a typed outcome, so a require() failure
+ * degrades to "no reward" instead of taking the app down.
+ */
+type VesselClientModule = {
+  openAdRewardTicket: () => Promise<TicketResult>;
+  fetchTokenBalance: () => Promise<number | null>;
+};
+
+const loadVesselClient = (): VesselClientModule =>
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  require('../net/vesselClient') as VesselClientModule;
 
 export type TicketResult = {
   nonce: string | null;
@@ -85,9 +120,14 @@ type Deps = {
 
 const realDeps: Deps = {
   isAdsAvailable,
-  openTicket: openAdRewardTicket,
+  /**
+   * Wrapped rather than referenced directly, so the require() happens at CALL
+   * time. Referencing `openAdRewardTicket` here would re-introduce the
+   * module-scope load this indirection exists to avoid.
+   */
+  openTicket: () => loadVesselClient().openAdRewardTicket(),
   showRewarded,
-  refreshBalance: fetchTokenBalance,
+  refreshBalance: () => loadVesselClient().fetchTokenBalance(),
 };
 
 let deps: Deps = realDeps;

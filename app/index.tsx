@@ -36,7 +36,7 @@ import {
 } from '../src/net/vesselClient';
 
 // Version line for OTA verification — shown in HUD.
-const OTA_TAG = 'v0.15.2+keyfix';
+const OTA_TAG = 'v0.16.0+greyfix';
 
 // Zoom is a MULTIPLIER on the auto-fit distance, not an absolute distance, so
 // framing stays correct as the vessel grows each level.
@@ -192,26 +192,28 @@ export default function GameScreen() {
   }, [gameStarted, reveal]);
 
   /**
-   * Resolve consent and ads availability ONCE per session, on entry.
+   * Ads availability, resolved on entry. CONSENT IS NOT GATHERED HERE.
    *
-   * Order is load-bearing: consent must be gathered before the ads SDK is asked
-   * for anything, or the SDK can request an ad before the UMP form is answered
-   * (see src/ads/adConsent.ts). `ensureConsent` never rejects and reports
-   * `unavailable` for Expo Go, which is a normal state, so there is no error
-   * path to handle here — the offer simply never appears.
+   * ============================================================================
+   * WHY CONSENT MOVED OUT OF MOUNT — GREY SCREEN ON DEVICE (2026-08-03)
+   * ============================================================================
+   * This effect used to `await ensureConsent()`, which calls the UMP SDK's
+   * `gatherConsent()`. That presents a NATIVE ACTIVITY/dialog over the app. Doing
+   * it during the mount of the screen that owns the expo-gl `<Canvas>` raced the
+   * GL surface being created: the native form came up over a surface that was
+   * still initialising, and the result was a grey screen on Begin, create AND
+   * join — all three paths mount this component.
+   *
+   * It was invisible to the whole test suite (707 green) because Jest has no GL
+   * surface and jest-expo mocks the ads module, and it was invisible in the
+   * previous build because the dead API key meant the app never got this far.
+   *
+   * `isAdsAvailable()` is safe to call here: it is a guarded lazy require() that
+   * touches no UI and returns false in Expo Go.
    */
   useEffect(() => {
     if (!gameStarted) return;
-    let cancelled = false;
-    void (async () => {
-      const consent = await ensureConsent();
-      if (cancelled) return;
-      setAdConsented(consent.canRequestAds);
-      setAdsReady(isAdsAvailable());
-    })();
-    return () => {
-      cancelled = true;
-    };
+    setAdsReady(isAdsAvailable());
   }, [gameStarted]);
 
   /**
@@ -270,7 +272,18 @@ export default function GameScreen() {
     otherModalVisible: guessVisible || rosterOpen || settingsOpen || reveal !== null,
     gate: {
       moduleAvailable: adsReady,
-      consentObtained: adConsented,
+      /**
+       * Deliberately TRUE regardless of `adConsented`.
+       *
+       * Consent is now gathered on the watch tap, not at mount (see onWatchAd),
+       * so at offer time it is legitimately unresolved. Gating the offer on it
+       * would mean the sheet never appeared at all — the player would have no
+       * way to trigger the consent flow, so consent could never be obtained.
+       *
+       * Nothing is compromised: `ensureConsent()` still runs BEFORE any ad is
+       * requested, and a refusal aborts without showing one.
+       */
+      consentObtained: true,
       /**
        * A session is required so the grant has an owner. `worldId` being
        * resolved is the observable proxy for connect() having established the
@@ -304,10 +317,38 @@ export default function GameScreen() {
     if (adBusy) return;
     setAdBusy(true);
     setAdNotice(null);
+
+    /**
+     * Gather consent HERE, on the tap — not at mount.
+     *
+     * The UMP form is a native activity. Presenting it while the GL canvas is
+     * still coming up grey-screened the app (see the availability effect above).
+     * On a tap the surface is long since live, and a dialog is exactly what the
+     * player expects after asking to watch an ad.
+     *
+     * Ordering is still respected: consent resolves BEFORE any ad is requested,
+     * which is the compliance requirement `src/ads/adConsent.ts` exists to meet.
+     * `ensureConsent()` never rejects — it reports `unavailable` for Expo Go.
+     */
+    let personalized = adConsented;
+    if (!adConsented) {
+      const consent = await ensureConsent();
+      setAdConsented(consent.canRequestAds);
+      personalized = consent.canRequestAds;
+
+      // Refusal is a valid answer, not an error. Treat the level as answered so
+      // the player is not re-prompted, and say nothing further.
+      if (!consent.canRequestAds) {
+        setAdBusy(false);
+        setDeclinedAdLevels((prev) => recordDecline(prev, level));
+        return;
+      }
+    }
+
     const outcome = await watchRewardedAd({
       // Respect a non-personalised consent choice. Passing personalised ads to
       // a player who refused them is a compliance breach, not a preference.
-      requestNonPersonalizedAdsOnly: !adConsented,
+      requestNonPersonalizedAdsOnly: !personalized,
     });
     setAdNotice(adOfferNotice(outcome));
     setAdBusy(false);

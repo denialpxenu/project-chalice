@@ -12,18 +12,31 @@ import { PinchZoomArea, clampZoom } from '../src/render/PinchZoomArea';
 import { VesselRoster } from '../src/components/VesselRoster';
 import { GuessPicker } from '../src/components/GuessPicker';
 import { GuessRevealSheet } from '../src/components/GuessRevealSheet';
+import { AdOfferSheet } from '../src/components/AdOfferSheet';
 import { shouldPromptGuess, shouldShowReveal } from '../src/game/guessFlow';
 import { hudFillText, spawnSubLabel } from '../src/game/hudText';
+import {
+  shouldOfferAd,
+  isAdOfferLevel,
+  recordDecline,
+  recordWatched,
+} from '../src/ads/adOffer';
+import { isAdsAvailable } from '../src/ads/rewardedAd';
+import { ensureConsent } from '../src/ads/adConsent';
+import { watchRewardedAd } from '../src/ads/rewardedFlow';
+import { adOfferNotice, shouldKeepOfferOpen } from '../src/ads/adOfferCopy';
+import { utcDayKey, MAX_ADS_PER_DAY } from '../src/ads/adPolicy';
 import {
   fetchGuessOptions,
   fetchGuessResult,
   fetchTokenBalance,
+  fetchAdQuota,
   type GuessOptions,
   type GuessReveal,
 } from '../src/net/vesselClient';
 
 // Version line for OTA verification — shown in HUD.
-const OTA_TAG = 'v0.14.0+createfix';
+const OTA_TAG = 'v0.15.0+adoffer';
 
 // Zoom is a MULTIPLIER on the auto-fit distance, not an absolute distance, so
 // framing stays correct as the vessel grows each level.
@@ -41,6 +54,25 @@ export default function GameScreen() {
   const [dismissedGuessLevels, setDismissedGuessLevels] = useState<number[]>([]);
   const [reveal, setReveal] = useState<GuessReveal | null>(null);
   const [tokens, setTokens] = useState<number | null>(null);
+  /**
+   * Rewarded-ad offer state.
+   *
+   * `declinedAdLevels` / `watchedAdLevels` are the reason the sheet is not a
+   * trap: without them, `shouldOfferAd` would be true again on the very next
+   * render — and this component re-renders every 250 ms from the reconcile
+   * interval. See src/ads/adOffer.ts.
+   *
+   * Consent and module availability are held as state rather than read inline
+   * because both are async/native lookups; calling them during render would
+   * hit a native bridge on every frame.
+   */
+  const [adsReady, setAdsReady] = useState(false);
+  const [adConsented, setAdConsented] = useState(false);
+  const [adQuotaRemaining, setAdQuotaRemaining] = useState<number | null>(null);
+  const [declinedAdLevels, setDeclinedAdLevels] = useState<number[]>([]);
+  const [watchedAdLevels, setWatchedAdLevels] = useState<number[]>([]);
+  const [adBusy, setAdBusy] = useState(false);
+  const [adNotice, setAdNotice] = useState<string | null>(null);
   /** Set when the player just created/joined a world on the splash. */
   const [pendingWorldId, setPendingWorldId] = useState<number | null>(null);
   // undefined => ChaliceScene auto-fits to the (growing) vessel. Zoom buttons
@@ -158,6 +190,140 @@ export default function GameScreen() {
     if (!gameStarted) return;
     void fetchTokenBalance().then(setTokens);
   }, [gameStarted, reveal]);
+
+  /**
+   * Resolve consent and ads availability ONCE per session, on entry.
+   *
+   * Order is load-bearing: consent must be gathered before the ads SDK is asked
+   * for anything, or the SDK can request an ad before the UMP form is answered
+   * (see src/ads/adConsent.ts). `ensureConsent` never rejects and reports
+   * `unavailable` for Expo Go, which is a normal state, so there is no error
+   * path to handle here — the offer simply never appears.
+   */
+  useEffect(() => {
+    if (!gameStarted) return;
+    let cancelled = false;
+    void (async () => {
+      const consent = await ensureConsent();
+      if (cancelled) return;
+      setAdConsented(consent.canRequestAds);
+      setAdsReady(isAdsAvailable());
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [gameStarted]);
+
+  /**
+   * Refresh the SERVER's ad quota whenever a cadence level comes up.
+   *
+   * The server figure is used instead of the AsyncStorage tally in adPolicy.ts,
+   * because a reinstall clears that tally and a rooted device edits it — so the
+   * local copy would offer a view the server then refuses, which reads to the
+   * player as the reward being stolen. Only fetched on levels that can actually
+   * carry an offer, to avoid an RPC per level for nothing.
+   *
+   * null (unknown) is preserved rather than coerced to 0: a false zero would
+   * suppress the offer for a player who is not capped at all.
+   */
+  useEffect(() => {
+    if (!gameStarted) return;
+    if (!isAdOfferLevel(level)) return;
+    let cancelled = false;
+    void fetchAdQuota().then((q) => {
+      if (!cancelled) setAdQuotaRemaining(q ? q.remaining : null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [gameStarted, level]);
+
+  /**
+   * Clear the stale outcome notice when the level turns over.
+   *
+   * Without this, "Ad closed early" from level 4 would still be on the sheet
+   * when it opens for level 6.
+   */
+  useEffect(() => {
+    setAdNotice(null);
+  }, [level]);
+
+  /**
+   * Whether the guess picker currently owns the screen.
+   *
+   * Computed once and passed to BOTH gates so the two pre-level modals cannot
+   * both decide they are visible on the same transition. The guess prompt wins:
+   * it is gameplay the player can be paid for, whereas the ad is a top-up that
+   * can be re-offered on the next cadence hit.
+   */
+  const guessVisible = shouldPromptGuess({
+    options: guessOptions,
+    level,
+    dismissedLevels: dismissedGuessLevels,
+    marbleCount: fill.online ? fill.current : null,
+  });
+
+  const adOfferVisible = shouldOfferAd({
+    level,
+    declinedLevels: declinedAdLevels,
+    watchedLevels: watchedAdLevels,
+    otherModalVisible: guessVisible || rosterOpen || settingsOpen || reveal !== null,
+    gate: {
+      moduleAvailable: adsReady,
+      consentObtained: adConsented,
+      /**
+       * A session is required so the grant has an owner. `worldId` being
+       * resolved is the observable proxy for connect() having established the
+       * anon session — openAdRewardTicket() binds the nonce to auth.uid()
+       * server-side, so without one the ticket mint would simply fail.
+       */
+      hasSession: worldId !== null,
+      busy: adBusy,
+      /**
+       * The SERVER's remaining count, expressed as a tally. Mapping it back
+       * through the tally shape keeps a single cap rule in adPolicy.ts rather
+       * than duplicating the comparison here. Unknown (null) is treated as
+       * "not capped" — the server refuses authoritatively if it is wrong.
+       */
+      tally:
+        adQuotaRemaining === null
+          ? null
+          : {
+              day: utcDayKey(),
+              count: Math.max(0, MAX_ADS_PER_DAY - adQuotaRemaining),
+            },
+    },
+  });
+
+  /**
+   * Run one view. NEVER throws — `watchRewardedAd` resolves a typed outcome for
+   * every path, because an unhandled rejection under a bare onPress is how
+   * "create vessel" crashed the app (commit 4949284).
+   */
+  const onWatchAd = async () => {
+    if (adBusy) return;
+    setAdBusy(true);
+    setAdNotice(null);
+    const outcome = await watchRewardedAd({
+      // Respect a non-personalised consent choice. Passing personalised ads to
+      // a player who refused them is a compliance breach, not a preference.
+      requestNonPersonalizedAdsOnly: !adConsented,
+    });
+    setAdNotice(adOfferNotice(outcome));
+    setAdBusy(false);
+
+    /**
+     * Mark the level watched unless the failure is worth retrying, so a
+     * transient no-fill does not cost the player the whole level's offer.
+     */
+    if (!shouldKeepOfferOpen(outcome)) {
+      setWatchedAdLevels((prev) => recordWatched(prev, level));
+    }
+
+    // Re-read both authoritative numbers. Never derive them locally.
+    void fetchTokenBalance().then(setTokens);
+    void fetchAdQuota().then((q) => setAdQuotaRemaining(q ? q.remaining : null));
+  };
 
   // Splash gate — shared template with Project Marbles.
   if (!gameStarted) {
@@ -344,12 +510,10 @@ export default function GameScreen() {
         suppressing the prompt on a number the server has not confirmed.
       */}
       <GuessPicker
-        visible={shouldPromptGuess({
-          options: guessOptions,
-          level,
-          dismissedLevels: dismissedGuessLevels,
-          marbleCount: fill.online ? fill.current : null,
-        })}
+        /* Hoisted above so the ad-offer gate can see it and stand down —
+           two stacked pre-level sheets swallow each other's presses on
+           Android, and the guess prompt is the one worth money. */
+        visible={guessVisible}
         options={guessOptions}
         worldId={worldId}
         onClose={() =>
@@ -379,6 +543,31 @@ export default function GameScreen() {
         onClose={() => {
           setReveal(null);
           clearCompletedVessel();
+        }}
+      />
+
+      {/*
+        Rewarded-ad offer. Mounted LAST so it sits above every other sheet, but
+        its own gate stands down whenever another one is open, so the z-order is
+        a safety net rather than the mechanism.
+
+        Cadence and the decline memory live in src/ads/adOffer.ts — every level
+        the player says no to is recorded, because without that this reopens on
+        the next render and the player is stuck behind it (the reconcile
+        interval re-renders this component four times a second).
+      */}
+      <AdOfferSheet
+        visible={adOfferVisible}
+        level={level}
+        remainingToday={adQuotaRemaining}
+        busy={adBusy}
+        notice={adNotice}
+        onWatch={() => {
+          void onWatchAd();
+        }}
+        onDecline={() => {
+          setAdNotice(null);
+          setDeclinedAdLevels((prev) => recordDecline(prev, level));
         }}
       />
     </View>

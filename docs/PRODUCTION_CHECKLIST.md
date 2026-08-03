@@ -1,6 +1,6 @@
 # Production Publishing Checklist — Marble Universe
 
-Status of the road to a Play Store release with ads. Updated 2026-08-02.
+Status of the road to a Play Store release with ads. Updated 2026-08-03.
 
 **Read `PRODUCT_DECISIONS.md` first** — it is authoritative for what the
 monetisation is *supposed* to be. This file tracks only what remains to ship it.
@@ -41,22 +41,28 @@ no plugin entry is needed. Guarded by `tests/adsConfig.test.ts`.
 | Server-authoritative grants | `supabase/migrations/0006_ad_rewards.sql` | `service_role` only |
 | SSV verification endpoint | `supabase/functions/admob-ssv/` | ECDSA P-256, DER→raw |
 
-Suite: **53 files / 625 tests green**, `tsc --noEmit` clean.
+| Watch-ad offer UI + cadence | `src/ads/adOffer.ts`, `src/components/AdOfferSheet.tsx` | Every other level, declinable |
+
+Suite: **59 files / 704 tests green**, `tsc --noEmit` clean, `npm ci` clean
+(verified 2026-08-03).
 
 ---
 
 ## 2. Remaining work — code
 
-### 2.1 Wire the watch button to the UI
-Nothing calls `showRewarded()` yet. Needs:
-- A token-store action that, on `{ ok: true, earned: true }`, **re-reads**
-  `my_tokens()` rather than adding `AD_REWARD_TOKENS` locally. The SSV callback
-  is what credits, and it may land a moment after the ad closes — so a brief
-  poll/retry is expected. **Do not** increment the wallet client-side.
-- `ensureConsent()` → `initializeAds()` once at startup, in that order.
-  Initialising first lets the SDK request an ad before the form is answered.
-- Reconcile the local tally against `my_ad_quota()` on launch: a reinstall
-  clears the local count, and only the server's number is real.
+### 2.1 Wire the watch button to the UI — ✅ DONE (`dfecad3`, OTA `v0.15.0+adoffer`)
+Offered before every other level (2, 4, 6…), level 1 exempt. All three
+requirements are met:
+- Balance is re-read from the server via `fetchTokenBalance()` after every view;
+  nothing increments locally. Copy says "tokens will appear in a moment" rather
+  than stating a total, because SSV can land after the ad closes.
+- `ensureConsent()` resolves before `isAdsAvailable()` is consulted, in that
+  order, once per session on entry.
+- `fetchAdQuota()` (`my_ad_quota`) is the source of remaining views, not the
+  AsyncStorage tally. `null` (unknown) stays distinct from `0`.
+
+Decline is a labelled button, remembered per level — see `src/ads/adOffer.ts`
+for why that memory is load-bearing rather than a nicety.
 
 ### 2.2 `custom_data` / user attribution
 `grant_ad_reward()` takes `p_user_id` straight from the SSV query string. The
@@ -65,7 +71,7 @@ value is the Supabase `auth.uid()` and nothing else — a client that can set an
 arbitrary `userId` can credit **another** account, or its own repeatedly under
 different ids. The daily cap is per `user_id`, so a spoofable id defeats it.
 
-### 2.3 Apply migration 0006
+### 2.3 Apply migration 0006 — ✅ APPLIED (0006/0007/0008/0009)
 ```bash
 PGPASSWORD='<db-pw>' node scripts/apply_migration.js \
   supabase/migrations/0006_ad_rewards.sql
@@ -77,7 +83,10 @@ SELECT has_function_privilege('anon','public.grant_ad_reward(uuid,text,text,text
 -- both MUST be false
 ```
 
-### 2.4 Deploy the SSV function
+### 2.4 Deploy the SSV function — ✅ DEPLOYED
+Live and healthy (verified 2026-08-03): a bare `GET` returns
+`{"ok":true,"service":"admob-ssv",...}` with HTTP 200. Owner reports the SSV URL
+is set in the AdMob console.
 ```bash
 supabase functions deploy admob-ssv --no-verify-jwt \
   --project-ref frtedkwjcdmlsukxstrv
@@ -108,11 +117,32 @@ ignores the vars outside production for that reason, and a test enforces it.
 Credentials live in EAS env vars, **not `.env`** — `.env` is gitignored and EAS
 builds from the git archive, so a local `.env` yields a credential-less build.
 
-### 3.2 Privacy policy — REQUIRED, currently non-compliant
-`https://www.onyxmoon.fun/privacy` has **no advertising / third-party-data
-section**. Play rejects an ads app without one, and the Data Safety form will
-contradict the policy. Must cover: AdMob as a third party, advertising ID
-collection, and the purpose (advertising/analytics).
+### 3.2 Privacy policy — ✅ COMPLIANT (re-verified 2026-08-03)
+`https://www.onyxmoon.fun/privacy` **does** cover advertising. The earlier
+"currently non-compliant" note in this file was written against the first draft
+and was already stale: the policy was generalised into a company-wide umbrella
+policy (`onyxmoon` commit `19f5221`), which replaced the named-processor table
+with category-based disclosures. It covers:
+
+- advertising identifiers, collected only with consent, with the per-OS opt-out
+  paths spelled out (iOS Limit Ad Tracking; Android Reset advertising ID)
+- "Advertising networks" as a processor category, purpose stated as serving ads
+- an explicit statement that data is **not** used to train third-party ML models
+
+Named-vendor disclosure ("AdMob") is deliberately **not** required: Play and
+Apple accept category-based processor disclosure unless data is sold or shared
+with data brokers, and naming vendors means the policy needs amending every time
+one changes. Individual apps disclose product-specific deviations via in-app
+notices, which is the bridging clause in §5 of the policy.
+
+Routing hardening added 2026-08-03 — canonical 301 aliases for `/privacy-policy`,
+`/privacy.html`, `/legal/privacy`, a real 404 (not a soft 200), and a short
+`must-revalidate` cache so an amended effective date is what a reviewer sees on
+first load. See `onyxmoon/website/ROUTING.md`.
+
+**Still required at Data Safety time:** the form must not contradict the policy.
+Declare advertising-ID collection, purpose = advertising, and that it is tied to
+consent.
 
 ### 3.3 Play Console
 1. Create the app record (`com.onyxmoon.marblesgenerations`).
@@ -125,12 +155,34 @@ collection, and the purpose (advertising/analytics).
 6. Target audience — **not** under-13, or Play Families policy applies (see
    PRODUCT_DECISIONS.md §4) and rewarded ads get much harder.
 
-### 3.4 Play service-account key
+### 3.4 Play service-account key — ⛔ THE CURRENT BLOCKER
+
 `eas.json` `submit.production` expects `./.secrets/play-service-account.json`.
-Create it in the Google Cloud project linked to Play, grant it release
-permissions, and place it there. **Now gitignored** (`.secrets/`,
-`*-service-account.json`) — it authorises Play uploads, so committing it lets
-anyone with repo read access publish a release.
+It does not exist. `.secrets/` **is** gitignored (verified:
+`git check-ignore -v` → `.gitignore:64`), so the file is safe to place locally —
+it authorises Play uploads, and committing it would let anyone with repo read
+access publish a release.
+
+**Full step-by-step is in `docs/PLAY_SERVICE_ACCOUNT.md`.** Summary:
+
+1. Play Console → **Setup → API access** → link a Google Cloud project.
+2. In Cloud Console, create a service account, then a **JSON key**.
+3. Back in Play Console, grant that account **Release manager** (or at minimum
+   *Releases: create and edit, release to testing tracks*) on the app.
+4. Save the JSON to `.secrets/play-service-account.json`.
+5. Verify with `eas submit --platform android --profile production --dry-run`
+   before spending a real build.
+
+**Two ordering traps.** The app record must exist in Play Console *before* the
+service account can be granted permission on it. And the **very first** AAB for a
+package cannot be uploaded by the API at all — Google requires a manual upload
+for the initial release, so plan on doing release #1 by hand through the console
+and using `eas submit` from #2 onward.
+
+**Alternative that skips the file entirely:** `eas credentials` can store the
+Google service-account key server-side, so it lives in EAS rather than on disk.
+Preferable once the LLC-owned account exists, since it removes a local secret
+from the laptop. `eas.json`'s `serviceAccountKeyPath` then becomes unnecessary.
 
 ---
 

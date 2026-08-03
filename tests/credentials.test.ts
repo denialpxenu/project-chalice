@@ -45,10 +45,36 @@ describe('multiplayer credentials', () => {
     expect(process.env.EXPO_PUBLIC_SUPABASE_URL).toMatch(/^https:\/\/[a-z0-9]+\.supabase\.(co|in)$/);
   });
 
-  it('the key is an anon JWT, never the service_role key', () => {
-    // Shipping service_role in a client bundle would grant every installed copy
-    // full database write access, bypassing RLS entirely.
+  it('the key is a client-safe key, never a service_role/secret key', () => {
+    /**
+     * Shipping service_role in a client bundle would grant every installed copy
+     * full database write access, bypassing RLS entirely.
+     *
+     * TWO KEY FORMATS ARE VALID, and this project has now used both:
+     *
+     *   1. LEGACY JWT  — `eyJ...` with a `role` claim. Must be role=anon.
+     *   2. NEW-STYLE   — `sb_publishable_...` (client-safe) vs
+     *                    `sb_secret_...` (server-only).
+     *
+     * The legacy JWTs on this project were DISABLED during a credential
+     * rotation, which 401'd every installed build until the EAS env vars were
+     * moved to the publishable key. The original version of this test asserted
+     * a JWT payload unconditionally, so after that migration it would have
+     * FAILED THE BUILD on a perfectly good key — a guard that blocks the fix is
+     * worse than no guard.
+     */
     const key = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
+    expect(key.length).toBeGreaterThan(0);
+
+    // Never a secret, in either format.
+    expect(key).not.toMatch(/^sb_secret_/);
+
+    if (key.startsWith('sb_')) {
+      expect(key).toMatch(/^sb_publishable_/);
+      return;
+    }
+
+    // Legacy JWT: decode and require role=anon.
     const [, payload] = key.split('.');
     expect(payload).toBeTruthy();
     const decoded = JSON.parse(Buffer.from(payload, 'base64').toString('utf8'));

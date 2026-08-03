@@ -198,21 +198,72 @@ const NONCE = `rw_${'a'.repeat(64)}`;
 
 {
   // An empty signature VALUE is not the same as an absent signature parameter.
-  // Absent = probe. Present-but-empty = malformed callback.
+  // Absent = probe. Present-but-empty = cannot verify, so it must never grant.
   grantAttempts = 0;
   const r = await call(`reward_amount=10&transaction_id=t-empty&user_id=${NONCE}&signature=&key_id=${KEY_ID}`);
-  if (r.status !== 200) ok(`empty signature value -> ${r.status} (not treated as a probe)`);
-  else bad('empty signature value returned 200 — conflated with a probe');
+  if (r.status === 403) ok('empty signature value -> 403 (unverifiable, never a grant)');
+  else bad(`empty signature value -> ${r.status}, expected 403`);
   if (grantAttempts !== 0) bad('empty signature reached the grant');
 }
 
+// ---------------------------------------------------------------------------
+// 2b. NO 4xx ON ANY PATH THE CONSOLE MIGHT PROBE.
+//
+// "Verify url" kept returning 400 even after the unsigned-probe fix. The
+// console's probe carries a key_id that is NOT in the published production
+// key set (gstatic serves only live signing keys), so it landed on the
+// `unknown key_id` branch and the console reported:
+//   "Your server returned HTTP response code 400."
+//
+// An unknown key_id is TERMINAL, exactly like the bare-uuid nonce below: we
+// cannot verify the signature, so we can never grant, and Google must not
+// retry. Terminal + non-granting => 200, which is the rule already applied to
+// the stale-nonce path. Same for a signature we cannot locate in the raw query
+// string. Neither reaches the DB.
+//
+// This is NOT a weakening: a signature present with a KNOWN key_id still has
+// to pass ECDSA verification (403 cases above), and grantAttempts is asserted
+// to be 0 on every path here.
+// ---------------------------------------------------------------------------
 {
   grantAttempts = 0;
   const payload = `reward_amount=10&transaction_id=t-key&user_id=${NONCE}`;
   const r = await call(`${payload}&signature=${await sign(payload)}&key_id=999999`);
-  if (r.status === 400) ok('unknown key_id -> 400');
-  else bad(`unknown key_id -> ${r.status}, expected 400`);
+  if (r.status === 200) ok('unknown key_id -> 200 (terminal, console-safe)');
+  else bad(`unknown key_id -> ${r.status}, expected 200`);
   if (grantAttempts !== 0) bad('unknown key_id reached the grant');
+}
+
+{
+  // `signature` as the FIRST parameter: the `&signature=` slice cannot recover
+  // the signed payload. Terminal, non-granting, so 200 rather than 400.
+  grantAttempts = 0;
+  const r = await call(`signature=AAAA&key_id=${KEY_ID}&transaction_id=t-first&user_id=${NONCE}`);
+  if (r.status === 200) ok('signature as first param -> 200 (terminal, console-safe)');
+  else bad(`signature as first param -> ${r.status}, expected 200`);
+  if (grantAttempts !== 0) bad('signature-first reached the grant');
+}
+
+{
+  // The blanket guarantee the console actually depends on.
+  const probes: Record<string, string> = {
+    'bare url': '',
+    'unknown key_id': `transaction_id=t&user_id=${NONCE}&signature=AAAA&key_id=1`,
+    'signature first': `signature=AAAA&transaction_id=t&user_id=${NONCE}`,
+    'no key_id at all': `transaction_id=t&user_id=${NONCE}&signature=AAAA`,
+    'console-style test args': 'ad_network=5450213213286189855&ad_unit=1&reward_amount=1&reward_item=test&timestamp=1&transaction_id=1&user_id=1',
+  };
+  let any4xx = false;
+  for (const [label, qs] of Object.entries(probes)) {
+    grantAttempts = 0;
+    const r = await call(qs);
+    if (r.status >= 400 && r.status < 500) {
+      bad(`console probe "${label}" -> ${r.status}; any 4xx makes AdMob refuse the URL`);
+      any4xx = true;
+    }
+    if (grantAttempts !== 0) bad(`console probe "${label}" reached the grant`);
+  }
+  if (!any4xx) ok('no console-probe shape returns 4xx, and none reached the grant');
 }
 
 // ---------------------------------------------------------------------------

@@ -174,6 +174,30 @@ const verify = async (
  */
 const q_signature = (url: URL): boolean => url.searchParams.has('signature');
 
+/**
+ * A TERMINAL, NON-GRANTING outcome: we will never honour this callback, and
+ * Google must not retry it.
+ *
+ * Always 200. Two independent reasons:
+ *   1. Google retries 5xx and treats 4xx as a hard failure it may surface or
+ *      re-attempt; a callback we can never honour should just be acknowledged.
+ *   2. The AdMob console's "Verify url" refuses to save the callback URL if the
+ *      endpoint answers ANY probe with a 4xx, reporting "Your server returned
+ *      HTTP response code 400". That blocked SSV setup entirely.
+ *
+ * This is NOT an authorisation decision and NOT a weakening. Every caller of
+ * this helper returns BEFORE grant_ad_reward() is reachable, so nothing can be
+ * credited on these paths. A signature that is present AND matches a known
+ * key_id must still pass ECDSA verification, and still gets 403 when it fails.
+ * scripts/verify_ssv_contract.ts asserts zero grant attempts for each case.
+ */
+const terminal = (reason: string): Response =>
+  new Response(JSON.stringify({ out_granted: false, out_reason: reason }), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  });
+
+
 Deno.serve(async (req: Request) => {
   const url = new URL(req.url);
   const raw = url.search.startsWith('?') ? url.search.slice(1) : url.search;
@@ -230,12 +254,17 @@ Deno.serve(async (req: Request) => {
   }
 
   if (sigAt < 0) {
-    // `signature` exists but not in the `&signature=` form we slice on (e.g. it
-    // is the FIRST parameter). Cannot establish the signed payload, so this is a
-    // malformed callback rather than a probe.
-    return new Response('malformed callback: signature must not be the first parameter', {
-      status: 400,
-    });
+    /**
+     * `signature` exists but not in the `&signature=` form we slice on (e.g. it
+     * is the FIRST parameter), so the signed payload cannot be recovered.
+     *
+     * 200, NOT 400. This is terminal — an unrecoverable payload can never be
+     * verified, so it can never be granted — and the AdMob console refuses to
+     * save the callback URL if ANY probe shape returns 4xx ("Your server
+     * returned HTTP response code 400"). Same reasoning as the stale-nonce
+     * branch further down. Returns before any DB access.
+     */
+    return terminal('malformed_callback');
   }
 
   const payload = raw.slice(0, sigAt);
@@ -257,7 +286,21 @@ Deno.serve(async (req: Request) => {
   try {
     const keys = await fetchKeys();
     const pem = keys.get(keyId);
-    if (!pem) return new Response('unknown key_id', { status: 400 });
+    /**
+     * Unknown or absent key_id. 200, NOT 400 — this was the actual cause of the
+     * console's persistent "response code 400" on Verify url: gstatic publishes
+     * only LIVE signing keys, and the console's verification probe carries a
+     * key_id that is not among them, so it landed here.
+     *
+     * Terminal and non-granting: with no public key there is nothing to verify
+     * against, so the grant is unreachable. Key ROTATION also lands here
+     * briefly, and 200 is right there too — a rotated-out key can never be
+     * re-verified, so retries would be pointless.
+     */
+    if (!pem) {
+      console.warn('[admob-ssv] unknown key_id', { keyId, transactionId });
+      return terminal('unknown_key_id');
+    }
 
     if (!(await verify(pem, payload, signature))) {
       // 403, not 500: a bad signature is a forged or corrupted callback and
@@ -266,7 +309,8 @@ Deno.serve(async (req: Request) => {
     }
 
     if (!nonce || !transactionId) {
-      return new Response('missing user_id/transaction_id', { status: 400 });
+      // Verified signature but nothing to credit. Terminal, so 200.
+      return terminal('missing_fields');
     }
 
     /**
@@ -283,10 +327,7 @@ Deno.serve(async (req: Request) => {
       });
       // 200, not 4xx: this is terminal. Google must not retry a callback we
       // will never honour.
-      return new Response(JSON.stringify({ out_granted: false, out_reason: 'invalid_ticket' }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      });
+      return terminal('invalid_ticket');
     }
 
     /**

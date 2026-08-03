@@ -6,12 +6,32 @@ Status of the ad-reward backend, and the one remaining step.
 
 ## Current state (probed 2026-08-03, `frtedkwjcdmlsukxstrv`)
 
+**The backend is fully deployed.** Migrations 0006–0008 applied, Edge Function
+`admob-ssv` is ACTIVE (`verify_jwt=false`, v2).
+
 | Probe | Result | Meaning |
 |---|---|---|
 | `rpc/my_tokens` | 200 → `0` | 0003 applied |
 | `rpc/my_ad_quota` | **200** | 0006 applied ✅ |
+| `rpc/open_ad_reward_ticket` | **200** | 0008 applied ✅ |
 | `rpc/grant_ad_reward` | 404 `PGRST202` | **correct** — revoked from clients |
-| `functions/v1/admob-ssv` | **404** | ⬅ not deployed, the one thing left |
+| `functions/v1/admob-ssv` | **400** | ✅ deployed and rejecting unsigned requests |
+
+Remaining work is **client-side and console-side only**: the watch button, and
+the AdMob SSV URL + real ad unit IDs.
+
+### Three different Supabase credentials — do not confuse them
+
+This cost several attempts. They are separate auth systems:
+
+| Need | Credential | Notes |
+|---|---|---|
+| DDL / migrations | **DB password** | `service_role` cannot run DDL |
+| REST / RPC | `service_role` (legacy JWT **or** `sb_secret_…`) | 401s on `api.supabase.com` |
+| **Deploy functions** | **`sbp_…` personal access token** | Dashboard → **Account** → Access Tokens (account-level, not project settings) |
+
+A `service_role` key of *either* form returns 401 on the Management API. Probe
+`GET https://api.supabase.com/v1/projects` to check a token before using it.
 
 `grant_ad_reward` returning 404 to an anon caller is the **desired** result: it
 is the token-minting path and is granted to `service_role` only. A 200 there
@@ -103,17 +123,22 @@ If SSV misbehaves after deploy, it is config, not crypto.
 
 ---
 
-## Step 1 — deploy the Edge Function ⬅ **only remaining step**
+## Redeploying the Edge Function
 
-Needs a Supabase access token (`sbp_…`), which is not present in this
-environment. Dashboard → Account → Access Tokens.
+Already deployed. To push a change:
 
 ```bash
 cd ~/Projects/project-chalice
 export SUPABASE_ACCESS_TOKEN='sbp_...'
-npx supabase functions deploy admob-ssv --no-verify-jwt \
+npx --yes supabase@latest functions deploy admob-ssv --no-verify-jwt \
   --project-ref frtedkwjcdmlsukxstrv
 ```
+
+`WARNING: Docker is not running` is harmless — Docker is only needed for
+`functions serve`, not deploy.
+
+Note this CLI has **no `functions logs` subcommand**. Use the Dashboard, or
+`scripts/verify_ssv_function.ts` to reproduce behaviour locally.
 
 ### `--no-verify-jwt` is mandatory and is NOT a security hole
 
@@ -187,14 +212,27 @@ Reading the logs:
 
 ---
 
+## Bug found by probing the deployed function
+
+A malformed signature returned **500**, not 403. `derToRaw()` and `atob()` throw
+on input that is not well-formed DER/base64, and that escaped to the outer catch.
+
+**Google retries 5xx.** A corrupt-signature callback can never succeed, so every
+one would be retried on Google's full schedule indefinitely. Unverifiable is the
+same terminal condition as wrong — both must reach 403. Fixed in v2; `verify()`
+catches the decode and returns false.
+
+This is why `scripts/verify_ssv_function.ts` exists: `verify_ssv_logic.js`
+reimplements the crypto and passed the whole time, because a *copy* of the
+algorithm cannot catch the deployed function's error handling.
+
 ## Still open before the watch button ships
 
-1. **Wire the ticket flow into the UI.** `showRewarded()` is still not called
-   anywhere. It must call `open_ad_reward_ticket()`, pass the nonce through
-   `ssvUserIdFor()`, and refresh the balance from the server afterwards — never
-   increment locally.
-2. **Deploy the function** (Step 1).
+1. **A button.** `watchRewardedAd()` in `src/ads/rewardedFlow.ts` is complete and
+   tested but **nothing calls it**. Needs a product decision on placement and on
+   what tokens buy.
+2. **Set the SSV URL in AdMob** (Step 3 above) — per ad unit.
 3. **Real ad unit IDs** in the production EAS environment only. Real ads in a
-   debug build is click fraud and AdMob suspends accounts for it; a suspension
+   debug build is click fraud and AdMob suspends accounts; a suspension
    would take the shipped app's monetisation down with it. `app.config.js`
    ignores real IDs outside production and a test enforces it.

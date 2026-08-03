@@ -1,166 +1,200 @@
 # AdMob SSV Deployment — Marble Universe
 
-Why the SSV URL returns 404, and exactly how to fix it.
+Status of the ad-reward backend, and the one remaining step.
 
 ---
 
-## Why it 404s
-
-**The Edge Function was never deployed, and migration 0006 was never applied.**
-The code is committed and its crypto is verified, but nothing is live. Probed
-2026-08-02 against `frtedkwjcdmlsukxstrv`:
+## Current state (probed 2026-08-03, `frtedkwjcdmlsukxstrv`)
 
 | Probe | Result | Meaning |
 |---|---|---|
-| `functions/v1/admob-ssv` | 404 | function not deployed |
-| `rpc/my_ad_quota` | 404 `PGRST202` | 0006 not applied |
-| `rpc/grant_ad_reward` | 404 `PGRST202` | 0006 not applied |
-| `ad_reward_grants` | 404 `PGRST205` | table does not exist |
-| `rpc/my_tokens` | 200 → `0` | 0003 **is** applied, so the DB is otherwise healthy |
+| `rpc/my_tokens` | 200 → `0` | 0003 applied |
+| `rpc/my_ad_quota` | **200** | 0006 applied ✅ |
+| `rpc/grant_ad_reward` | 404 `PGRST202` | **correct** — revoked from clients |
+| `functions/v1/admob-ssv` | **404** | ⬅ not deployed, the one thing left |
 
-That last row matters: it proves the project ref, anon key, and PostgREST are
-all fine. The only thing missing is 0006 plus the function.
+`grant_ad_reward` returning 404 to an anon caller is the **desired** result: it
+is the token-minting path and is granted to `service_role` only. A 200 there
+would be the bug.
 
-Both steps need credentials I do not have:
+### Migrations applied
 
-- **Migration** needs the **database password** (`PGPASSWORD`). The
-  `service_role` JWT cannot run DDL — it only reaches PostgREST — and the
-  Management API rejects it, wanting an `sbp_` PAT.
-- **Deploy** needs a **Supabase access token** (`sbp_…`), via `supabase login`
-  or `SUPABASE_ACCESS_TOKEN`. Neither is present in this environment.
+- **0006** `ad_rewards` — ledger, cap, grant RPC
+- **0007** `ad_reward_grants_harden` — revoked the wide-open table GRANTs.
+  0006 enabled RLS with only a SELECT policy, so writes were already denied,
+  but Supabase's default `GRANT ALL ON ALL TABLES` left `anon` and
+  `authenticated` with `arwdDxtm` on the grants ledger. That made RLS the
+  *single* point of failure protecting token minting — one careless
+  `DISABLE ROW LEVEL SECURITY` while debugging and the ledger is writable by
+  anyone holding the anon key, which ships inside the APK.
+- **0008** `ad_reward_nonce` — closed the SSV `user_id` hole. See below.
+
+Verify any time:
+
+```bash
+PGPASSWORD='<db-pw>' node scripts/verify_0006.js         # 13 ACL/shape checks
+PGPASSWORD='<db-pw>' node scripts/verify_ad_economy.js   # 16 adversarial checks
+```
+
+Both assert **effective privileges** (`has_function_privilege`,
+`has_table_privilege`) rather than the presence of `REVOKE` statements —
+`REVOKE … FROM anon` is a no-op against the implicit `PUBLIC` grant, which is
+the entire reason 0004 exists.
 
 ---
 
-## What IS already verified
+## The `user_id` hole, and why 0008 was required first
 
-`node scripts/verify_ssv_logic.js` — all 15 checks pass. It reimplements the
-handler's crypto against a locally generated P-256 keypair, because the function
-is Deno and cannot be reached by Jest:
+**Do not deploy the function without 0008.** The reason `showRewarded()` was
+never wired to a button:
 
-- 1500/1500 DER→raw conversions verify, across all four DER lengths (69–72)
-- a valid signature is accepted
+AdMob's SSV callback carries whatever `userId` the client passed to
+`setServerSideVerificationOptions({ userId })` — and that call runs on the
+player's device, in a process they control. A patched APK could:
+
+1. **Name any beneficiary.** Credit an alt account, or a victim.
+2. **Defeat the daily cap entirely.** The cap counts grants per `user_id`
+   (`ad_grants_today(p_user_id)`), so a fresh random uuid per callback always
+   read "0 grants today". `MAX_ADS_PER_DAY = 5` was unbounded.
+
+Tokens are purchasable with real money (`docs/PRODUCT_DECISIONS.md` §4), so this
+is a financial control.
+
+**The fix — single-use reward tickets:**
+
+1. Client calls `open_ad_reward_ticket()`. It takes **no arguments** and is
+   pinned to `auth.uid()`; the server mints the nonce.
+2. Client passes the nonce as the SSV `userId` (via `ssvUserIdFor()` in
+   `src/ads/ssvIdentity.ts` — the only sanctioned way to produce that value).
+3. Callback arrives with the nonce; `grant_ad_reward(p_nonce, …)` resolves the
+   user from the ticket table and **accepts no user id at all**.
+
+The vulnerable `grant_ad_reward(uuid,text,text,text)` overload is **dropped**,
+not retained. An overload would let a stale Edge Function deploy keep using the
+insecure path silently; now it errors loudly.
+
+`ad_reward_tickets` has RLS enabled with **no policy** and no client grants —
+enumerating open nonces would let one player redeem another's.
+
+Proven dead against the live DB by `scripts/verify_ad_economy.js` (16/16), with
+real `auth.users` rows and real RLS: forged nonce, cap bypass via fresh
+identities, ticket reuse, transaction replay, cross-user theft, nonce
+enumeration, and expiry.
+
+> **Pitfall found here, not in review:** the first 0008 used pgcrypto's
+> `gen_random_bytes(32)`. pgcrypto lives in the `extensions` schema on Supabase
+> and the function is `SET search_path = public`, so it was unresolvable at
+> runtime. Now uses core `gen_random_uuid()` — no extension dependency.
+
+---
+
+## Crypto is verified independent of deployment
+
+`node scripts/verify_ssv_logic.js` — 15/15. The function is Deno and Jest cannot
+reach it, so this reimplements the handler's crypto against a local P-256
+keypair:
+
+- 1500/1500 DER→raw conversions verify across all four DER lengths (69–72)
 - **un-converted DER is rejected** — proving the conversion is load-bearing
-- a **tampered `reward_amount` is rejected** — the actual attack
+- **a tampered `reward_amount` is rejected** — the actual attack
 - a missing `&signature=` yields null, so the handler 400s instead of throwing
-- the committed source still slices the raw query, converts DER, imports P-256,
-  403s bad signatures, 500s DB errors, and uses the service-role key
 
-So if it still misbehaves after deploying, the fault is config, not crypto.
+If SSV misbehaves after deploy, it is config, not crypto.
 
 ---
 
-## Step 1 — apply migration 0006
+## Step 1 — deploy the Edge Function ⬅ **only remaining step**
+
+Needs a Supabase access token (`sbp_…`), which is not present in this
+environment. Dashboard → Account → Access Tokens.
 
 ```bash
 cd ~/Projects/project-chalice
-PGPASSWORD='<db-password>' node scripts/apply_migration.js \
-  supabase/migrations/0006_ad_rewards.sql
-```
-
-Password: Supabase Dashboard → Settings → Database.
-Pooler host is `aws-1-us-east-2.pooler.supabase.com:5432`, user
-`postgres.frtedkwjcdmlsukxstrv` — `apply_migration.js` already knows this.
-
-### Then VERIFY the ACL. Do not assume the revokes worked.
-
-Migration 0004 exists solely because `REVOKE … FROM anon` is a **no-op** against
-the implicit `PUBLIC` grant every new function receives, and that shipped a
-client-callable token-minting function once already. `grant_ad_reward()` writes
-`player_tokens`, so the same slip here is directly monetisable.
-
-```sql
-SELECT has_function_privilege('anon',
-         'public.grant_ad_reward(uuid,text,text,text)','EXECUTE') AS anon_grant,
-       has_function_privilege('authenticated',
-         'public.grant_ad_reward(uuid,text,text,text)','EXECUTE') AS auth_grant,
-       has_function_privilege('anon',
-         'public.ad_grants_today(uuid)','EXECUTE') AS anon_today;
--- ALL THREE MUST BE false
-```
-
-Re-running the probes above is the cheap confirmation: after this step
-`my_ad_quota` should stop 404ing, while `grant_ad_reward` and `ad_grants_today`
-should **still** be unreachable from the client.
-
----
-
-## Step 2 — deploy the function
-
-```bash
-export SUPABASE_ACCESS_TOKEN='sbp_...'    # or: npx supabase login
-npx supabase functions deploy admob-ssv \
-  --no-verify-jwt \
+export SUPABASE_ACCESS_TOKEN='sbp_...'
+npx supabase functions deploy admob-ssv --no-verify-jwt \
   --project-ref frtedkwjcdmlsukxstrv
 ```
 
-### `--no-verify-jwt` is REQUIRED and is not a security hole
+### `--no-verify-jwt` is mandatory and is NOT a security hole
 
-Google cannot present a Supabase JWT. With JWT verification on, every callback
-401s and no player is ever paid. The endpoint's authentication **is the
-signature check** — which is precisely why that check must never be disabled to
-debug. Without it, this is a free token-minting URL.
+Google will not and cannot present a Supabase JWT. The endpoint must be publicly
+reachable; **its authentication is the signature, not a bearer token.** Leave JWT
+verification on and every callback 401s — no player is ever paid.
 
-`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are injected automatically into
-deployed functions; they do not need setting.
-
-Confirm:
-
-```bash
-curl -s -o /dev/null -w '%{http_code}\n' \
-  'https://frtedkwjcdmlsukxstrv.supabase.co/functions/v1/admob-ssv?probe=1'
-```
-
-**400 is the success signal here**, not 200 — it means the handler ran and
-rejected a request with no `&signature=`. 404 means still not deployed; 401
-means `--no-verify-jwt` was omitted.
+The inverse is the real danger: removing the signature check turns this into a
+free token-minting URL. Never disable it "temporarily" to debug.
 
 ---
 
-## Step 3 — point AdMob at it
+## Step 2 — verify the deploy
 
-AdMob console → the rewarded ad unit → **Server-side verification** →
-Reward callback URL:
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' \
+  -X POST https://frtedkwjcdmlsukxstrv.supabase.co/functions/v1/admob-ssv
+```
+
+**400 is success.** It means the handler ran and rejected a request with no
+signature.
+
+| Code | Meaning |
+|---|---|
+| **400** | ✅ deployed and working |
+| 404 | not deployed |
+| 401 | you omitted `--no-verify-jwt` |
+| 500 | deployed but env vars missing |
+
+`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are injected automatically — do
+not set them manually.
+
+---
+
+## Step 3 — set the SSV URL in the AdMob console
+
+AdMob → Apps → *Marble Universe* → Ad units → rewarded unit → **Server-side
+verification** → SSV URL:
 
 ```
 https://frtedkwjcdmlsukxstrv.supabase.co/functions/v1/admob-ssv
 ```
 
-No query string. Google appends its own signed parameters.
+Per ad unit, not per app. A new rewarded unit starts with no SSV URL and pays
+nobody, silently.
 
 ---
 
-## Step 4 — the one thing still unwired in the client
+## Step 4 — end-to-end test with a real ad
 
-`grant_ad_reward()` takes `p_user_id` straight from the SSV query string, which
-the client sets via `setServerSideVerificationOptions({ userId })`. **That value
-must be the Supabase `auth.uid()` and nothing else.**
+Test ad units fire real SSV callbacks, so this works in a preview build.
 
-A client that can set an arbitrary `userId` can credit another account, or its
-own repeatedly. The daily cap is keyed per `user_id`, so a spoofable id defeats
-the cap outright. This is the last real hole in the design and it is not yet
-written — no UI calls `showRewarded()` at all.
+```bash
+npx supabase functions logs admob-ssv --project-ref frtedkwjcdmlsukxstrv
+```
 
----
+Watch a rewarded ad, then check for `[admob-ssv] <txn> granted` and confirm the
+balance moved by 10.
 
-## Residual risk this cannot pre-verify
+Reading the logs:
 
-Two things only a genuine callback can confirm:
-
-1. **Google's live verifier keys.** The handler fetches
-   `https://gstatic.com/admob/reward/verifier-keys.json` and looks up `key_id`.
-   Keys rotate; the fetch is cached 1h.
-2. **AdMob's real parameter ordering.** The handler slices everything before
-   `&signature=`, per Google's spec. If AdMob ever emitted `signature` other
-   than second-to-last (with `key_id` last), the slice would be wrong. Verified
-   for the documented ordering only.
-
-If a real callback 403s, log the raw query string and compare it byte-for-byte
-against the sliced payload before touching the crypto — the crypto is proven.
+| Log line | Cause |
+|---|---|
+| `granted` | working |
+| `duplicate` | replay — expected on Google's retries |
+| `capped` | 5 grants already today (UTC) |
+| `invalid_ticket` | forged/expired/reused nonce |
+| `rejecting non-nonce user_id (stale client build?)` | an **old APK** in the field still passing `session.user.id`. Looks identical to a forgery otherwise, hence the distinct message. |
+| `bad signature` (403) | key mismatch, or the payload was re-serialised |
+| nothing at all | SSV URL not set on that ad unit |
 
 ---
 
-## Order of operations
+## Still open before the watch button ships
 
-Migration **before** function. If the function deploys first and a callback
-arrives, `grant_ad_reward` does not exist yet, the handler 500s, and Google
-retries — harmless but noisy. Applying the migration first avoids it entirely.
+1. **Wire the ticket flow into the UI.** `showRewarded()` is still not called
+   anywhere. It must call `open_ad_reward_ticket()`, pass the nonce through
+   `ssvUserIdFor()`, and refresh the balance from the server afterwards — never
+   increment locally.
+2. **Deploy the function** (Step 1).
+3. **Real ad unit IDs** in the production EAS environment only. Real ads in a
+   debug build is click fraud and AdMob suspends accounts for it; a suspension
+   would take the shipped app's monetisation down with it. `app.config.js`
+   ignores real IDs outside production and a test enforces it.

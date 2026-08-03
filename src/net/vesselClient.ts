@@ -660,3 +660,72 @@ export const fetchTokenBalance = async (): Promise<number | null> => {
   }
   return typeof data === 'number' ? data : null;
 };
+
+/**
+ * Open a rewarded-ad ticket.
+ *
+ * Takes NO user argument by design: `open_ad_reward_ticket()` is pinned to
+ * `auth.uid()` server-side and mints the nonce itself (migration 0008). The
+ * client cannot name the beneficiary of the reward -- that was the SSV
+ * `user_id` hole, which allowed both crediting arbitrary accounts and bypassing
+ * the daily cap entirely by sending a fresh uuid per callback.
+ *
+ * The returned nonce is what must be passed to the ad SDK as the SSV userId,
+ * via `ssvUserIdFor()` in src/ads/ssvIdentity.ts.
+ */
+export const openAdRewardTicket = async (): Promise<{
+  nonce: string | null;
+  remaining: number;
+  reason: 'ok' | 'capped' | 'unauthenticated' | 'error';
+}> => {
+  const sb = getSupabase();
+  if (!sb) return { nonce: null, remaining: 0, reason: 'error' };
+  const { data, error } = await sb.rpc('open_ad_reward_ticket');
+  if (error) {
+    console.warn('[net] open_ad_reward_ticket failed:', error.message);
+    return { nonce: null, remaining: 0, reason: 'error' };
+  }
+  // SECURITY DEFINER RPCs returning TABLE come back as a one-element array,
+  // but supabase-js hands back a bare object for some shapes. Accept both --
+  // the same defensive unwrap as fetchCurrentVessel().
+  const row = Array.isArray(data) ? data[0] : data;
+  const reason = row?.out_reason;
+  return {
+    nonce: typeof row?.out_nonce === 'string' ? row.out_nonce : null,
+    remaining: typeof row?.out_remaining === 'number' ? row.out_remaining : 0,
+    reason:
+      reason === 'ok' || reason === 'capped' || reason === 'unauthenticated'
+        ? reason
+        : 'error',
+  };
+};
+
+/**
+ * The SERVER's view of today's ad quota.
+ *
+ * Preferred over the AsyncStorage tally in adPolicy.ts, which a reinstall
+ * clears and a rooted device edits. Use this to decide whether to offer the
+ * button, so it is never shown for a view the server will refuse.
+ */
+export const fetchAdQuota = async (): Promise<{
+  used: number;
+  cap: number;
+  remaining: number;
+  reward: number;
+} | null> => {
+  const sb = getSupabase();
+  if (!sb) return null;
+  const { data, error } = await sb.rpc('my_ad_quota');
+  if (error) {
+    console.warn('[net] my_ad_quota failed:', error.message);
+    return null;
+  }
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) return null;
+  return {
+    used: Number(row.out_used ?? 0),
+    cap: Number(row.out_cap ?? 0),
+    remaining: Number(row.out_remaining ?? 0),
+    reward: Number(row.out_reward ?? 0),
+  };
+};

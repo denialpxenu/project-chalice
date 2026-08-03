@@ -87,6 +87,12 @@ type RewardedAdLike = {
   load: () => void;
   show: () => Promise<void> | void;
   loaded?: boolean;
+  /**
+   * Attaches the SSV userId to the ad request. Present on RewardedAd in
+   * react-native-google-mobile-ads; optional here because older versions of the
+   * wrapper expose it only via createForAdRequest options.
+   */
+  setServerSideVerificationOptions?: (o: { userId?: string }) => void;
 };
 
 type AdsModuleLike = {
@@ -193,6 +199,13 @@ export const LOAD_TIMEOUT_MS = 30_000;
  * Every failure comes back as a typed reason instead.
  */
 export const showRewarded = (opts?: {
+  /**
+   * The SERVER-ISSUED NONCE from open_ad_reward_ticket(), forwarded to Google
+   * and echoed back in the SSV callback. NOT a user id -- see
+   * src/ads/ssvIdentity.ts. Without it the callback has no ticket to resolve
+   * and the player is never paid, so omitting it silently breaks rewards.
+   */
+  ssvUserId?: string;
   /** Non-personalised request; set when consent was refused or is unknown. */
   requestNonPersonalizedAdsOnly?: boolean;
   timeoutMs?: number;
@@ -232,7 +245,28 @@ export const showRewarded = (opts?: {
       const ad = m.RewardedAd.createForAdRequest(rewardedUnitId(), {
         requestNonPersonalizedAdsOnly:
           opts?.requestNonPersonalizedAdsOnly ?? true,
+        // Some wrapper versions accept SSV options here rather than via the
+        // setter below. Passing both is harmless and covers both shapes.
+        ...(opts?.ssvUserId
+          ? { serverSideVerificationOptions: { userId: opts.ssvUserId } }
+          : {}),
       });
+
+      /**
+       * Attach the nonce BEFORE load(). Setting it after the request is in
+       * flight is a no-op -- the SSV options are read when the ad is fetched,
+       * so a late call yields callbacks with an empty user_id and nobody gets
+       * paid, with no error anywhere.
+       */
+      if (opts?.ssvUserId && typeof ad.setServerSideVerificationOptions === 'function') {
+        try {
+          ad.setServerSideVerificationOptions({ userId: opts.ssvUserId });
+        } catch (e) {
+          // Non-fatal for the VIEW, but it means no reward will land. Loud,
+          // because the symptom otherwise looks like an SSV/backend fault.
+          console.warn('[ads] could not attach SSV userId; reward will not credit:', e);
+        }
+      }
 
       const { RewardedAdEventType, AdEventType } = m;
 

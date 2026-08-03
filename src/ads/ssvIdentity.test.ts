@@ -74,10 +74,13 @@ describe('SSV identity binding', () => {
 });
 
 describe('rewardedAd module does not choose the beneficiary', () => {
-  it('never references a user id field from the session', () => {
-    // Static assertion: the ad module must not read user.id at all. Grepping
-    // the source is crude but it is the only way to catch a future edit that
-    // reintroduces client-chosen identity without going through ssvIdentity.
+  it('never derives the SSV id from a session or user object', () => {
+    // Static assertion: the ad module may PASS THROUGH an ssvUserId supplied by
+    // the caller (which rewardedFlow obtains from the server and validates via
+    // ssvUserIdFor), but it must never source that value from a session/user
+    // object itself. Grepping is crude, but it is the only way to catch a future
+    // edit that reintroduces client-chosen identity without going through
+    // ssvIdentity.
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const fs = require('fs') as typeof import('fs');
     const src = fs.readFileSync(require.resolve('./rewardedAd.ts'), 'utf8');
@@ -87,7 +90,20 @@ describe('rewardedAd module does not choose the beneficiary', () => {
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .replace(/^\s*\/\/.*$/gm, '');
 
+    // No reading identity off a session/user/auth object.
     expect(code).not.toMatch(/\buser\.id\b/);
-    expect(code).not.toMatch(/\buserId\s*:\s*(?!nonce)/);
+    expect(code).not.toMatch(/\bsession\b/);
+    expect(code).not.toMatch(/getUser|auth\./);
+
+    // Every `userId:` must be fed by the caller-supplied ssvUserId and nothing
+    // else. This is the assertion that actually pins the invariant.
+    // Array.from rather than spread: tsconfig target predates downlevelIteration.
+    const userIdAssignments = Array.from(
+      code.matchAll(/userId\s*:\s*([A-Za-z0-9_.?]+)/g),
+    ).map((m) => m[1]);
+    expect(userIdAssignments.length).toBeGreaterThan(0);
+    for (const rhs of userIdAssignments) {
+      expect(rhs).toMatch(/ssvUserId/);
+    }
   });
 });

@@ -13,6 +13,6 @@
     }
   },
   "include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"],
-  "//": "supabase/functions is Deno, not React Native: it imports from https:// URLs and uses the Deno global, neither of which resolves under this config. It relies on @ts-nocheck today; excluding it here means a future contributor removing that pragma gets a clean `tsc --noEmit` instead of a wall of phantom errors.",
-  "exclude": ["node_modules", "supabase/functions"]
+  "//": "supabase/functions is Deno, not React Native: it imports from https:// URLs and uses the Deno global, neither of which resolves under this config. It relies on @ts-nocheck today; excluding it here means a future contributor removing that pragma gets a clean `tsc --noEmit` instead of a wall of phantom errors. scripts/verify_ssv_function.ts is excluded for the same reason -- it is a Deno harness that imports the Edge Function directly (with a .ts extension, which this config forbids) and is run via `deno run`, never bundled.",
+  "exclude": ["node_modules", "supabase/functions", "scripts/verify_ssv_function.ts"]
 }

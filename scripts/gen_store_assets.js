@@ -255,9 +255,9 @@ function featureGraphic() {
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = BLEACH;
   ctx.font = 'bold 78px sans-serif';
-  ctx.fillText('Marbles', W * 0.06, H * 0.42);
+  ctx.fillText('Marble', W * 0.06, H * 0.42);
   ctx.fillStyle = AMBER;
-  ctx.fillText('Generations', W * 0.06, H * 0.60);
+  ctx.fillText('Universe', W * 0.06, H * 0.60);
   ctx.fillStyle = 'rgba(255,248,236,0.9)';
   ctx.font = '600 30px sans-serif';
   ctx.fillText('Together We Fill The Glass.', W * 0.06, H * 0.74);
@@ -341,9 +341,9 @@ function splashShot() {
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = BLEACH;
   ctx.font = 'bold 96px sans-serif';
-  let t = 'Marbles';
+  let t = 'Marble';
   ctx.fillText(t, W / 2 - ctx.measureText(t).width / 2, H * 0.40);
-  t = 'Generations';
+  t = 'Universe';
   ctx.fillText(t, W / 2 - ctx.measureText(t).width / 2, H * 0.48);
 
   ctx.fillStyle = 'rgba(255,248,236,0.82)';

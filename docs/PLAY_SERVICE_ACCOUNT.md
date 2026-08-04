@@ -15,7 +15,7 @@ like, and §6 verifies the outcome from the CLI.
 | Requirement | Status |
 |---|---|
 | Play Console account | ✅ enrolled (personal; org conversion submitted 2026-07-31) |
-| App record for `com.onyxmoon.marblesgenerations` | ❓ create if absent — **step 1 depends on it** |
+| App record for `Marble Universe` (package `com.onyxmoon.marblesgenerations`) | ❓ create if absent — **step 1 depends on it** |
 | Google Cloud project | created/linked during step 2 |
 
 The **app record must exist first**. Play will not let you grant an account

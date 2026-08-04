@@ -99,8 +99,26 @@ supabase functions deploy admob-ssv --no-verify-jwt \
 
 These cannot be automated from here.
 
+### 3.0 Naming — READ BEFORE TOUCHING ANY CONSOLE
+Two different names are in play. Mixing them up is the easiest way to publish
+under the wrong brand or to break the build identity.
+
+| Field | Value | Notes |
+|---|---|---|
+| **Public app name** (Play listing, AdMob app name, App Store) | **Marble Universe** | What users see. Type this into every console name field. |
+| Android package / bundle id | `com.onyxmoon.marblesgenerations` | **Permanent, never change.** Immutable once published to Play. |
+| Expo slug | `marbles-generations` | Binds to the EAS project. Changing it orphans builds and OTA channels. |
+
+So: wherever a package id appears below it is deliberate and correct — it is
+**not** a leftover from the old name. But every human-readable *name* field you
+fill in must read **Marble Universe**, matching `app.json` `"name"`, which is
+already correct. A mismatch between the Play listing name and `app.json` is a
+review-comment risk, and AdMob app names are annoying to change once ad units
+are attached.
+
 ### 3.1 AdMob
-1. Create the AdMob app for `com.onyxmoon.marblesgenerations`.
+1. Create the AdMob app — **app name `Marble Universe`**, linked to the Android
+   package `com.onyxmoon.marblesgenerations`.
 2. Create a **rewarded** ad unit.
 3. Set the SSV URL on that unit:
    `https://frtedkwjcdmlsukxstrv.supabase.co/functions/v1/admob-ssv`
@@ -145,7 +163,8 @@ Declare advertising-ID collection, purpose = advertising, and that it is tied to
 consent.
 
 ### 3.3 Play Console
-1. Create the app record (`com.onyxmoon.marblesgenerations`).
+1. Create the app record — **app name `Marble Universe`** (this is the store
+   listing name users see), package `com.onyxmoon.marblesgenerations`.
 2. **Data Safety**: declare Advertising ID collection — the `AD_ID` permission
    is in the manifest, and an undeclared permission fails review.
 3. Ads declaration: **contains ads = yes**.

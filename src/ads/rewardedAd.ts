@@ -36,6 +36,7 @@
  */
 
 import { AD_REWARD_TOKENS } from './adPolicy';
+import { adsModuleAllowed } from './adsEnabled';
 
 /**
  * Google's official always-fill test IDs.
@@ -112,6 +113,17 @@ let mod: AdsModuleLike | null | undefined;
 
 const load = (): AdsModuleLike | null => {
   if (mod !== undefined) return mod;
+  /**
+   * KILL SWITCH FIRST, before the require().
+   *
+   * Cached as a definitive null so a disabled build never retries. This is the
+   * check that makes `EXPO_PUBLIC_ADS_ENABLED=false` mean the native module is
+   * never resolved at all — the whole point of the switch (see adsEnabled.ts).
+   */
+  if (!adsModuleAllowed()) {
+    mod = null;
+    return mod;
+  }
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const m = require('react-native-google-mobile-ads') as AdsModuleLike;

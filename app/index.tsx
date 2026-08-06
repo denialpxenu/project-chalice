@@ -22,6 +22,7 @@ import {
   recordWatched,
 } from '../src/ads/adOffer';
 import { isAdsAvailable } from '../src/ads/rewardedAd';
+import { ADS_ENABLED, ADS_PROBE_DELAY_MS } from '../src/ads/adsEnabled';
 import { ensureConsent } from '../src/ads/adConsent';
 import { watchRewardedAd } from '../src/ads/rewardedFlow';
 import { adOfferNotice, shouldKeepOfferOpen } from '../src/ads/adOfferCopy';
@@ -36,7 +37,7 @@ import {
 } from '../src/net/vesselClient';
 
 // Version line for OTA verification — shown in HUD.
-const OTA_TAG = 'v0.16.0+greyfix';
+const OTA_TAG = 'v0.17.0+adsoff';
 
 // Zoom is a MULTIPLIER on the auto-fit distance, not an absolute distance, so
 // framing stays correct as the vessel grows each level.
@@ -192,28 +193,41 @@ export default function GameScreen() {
   }, [gameStarted, reveal]);
 
   /**
-   * Ads availability, resolved on entry. CONSENT IS NOT GATHERED HERE.
+   * Ads availability, resolved LATE. CONSENT IS NOT GATHERED HERE.
    *
    * ============================================================================
-   * WHY CONSENT MOVED OUT OF MOUNT — GREY SCREEN ON DEVICE (2026-08-03)
+   * WHY THE PROBE IS DEFERRED — THIRD GREY SCREEN (2026-08-06)
    * ============================================================================
-   * This effect used to `await ensureConsent()`, which calls the UMP SDK's
-   * `gatherConsent()`. That presents a NATIVE ACTIVITY/dialog over the app. Doing
-   * it during the mount of the screen that owns the expo-gl `<Canvas>` raced the
-   * GL surface being created: the native form came up over a surface that was
-   * still initialising, and the result was a grey screen on Begin, create AND
-   * join — all three paths mount this component.
+   * Commit 33cedac removed the `await ensureConsent()` from this effect because
+   * the UMP form is a native activity that raced the expo-gl surface. That was
+   * correct but INCOMPLETE: the effect still called `isAdsAvailable()` during
+   * mount, and that function's entire job is to
+   * `require('react-native-google-mobile-ads')`.
    *
-   * It was invisible to the whole test suite (707 green) because Jest has no GL
-   * surface and jest-expo mocks the ads module, and it was invisible in the
-   * previous build because the dead API key meant the app never got this far.
+   * On Android that require resolves the Google Mobile Ads native package on the
+   * JS thread at the precise moment `expo-gl` is creating the surface this screen
+   * renders into. The dialog was removed; the native touch that raced the surface
+   * was not. Begin, create and join all mount this component, which is why all
+   * three grey-screened identically for a second time.
    *
-   * `isAdsAvailable()` is safe to call here: it is a guarded lazy require() that
-   * touches no UI and returns false in Expo Go.
+   * So the probe now waits `ADS_PROBE_DELAY_MS` after entry. Nothing is lost:
+   * `adsReady` only gates the offer sheet, the earliest possible offer is level 2
+   * (see AD_OFFER_FIRST_LEVEL), and a player cannot reach level 2 in that window.
+   *
+   * `ADS_ENABLED` short-circuits the probe entirely, so an OTA with
+   * `EXPO_PUBLIC_ADS_ENABLED=false` never resolves the module at all — that is
+   * the bisect lever, and it must stay ahead of the timer.
    */
   useEffect(() => {
     if (!gameStarted) return;
-    setAdsReady(isAdsAvailable());
+    if (!ADS_ENABLED) {
+      setAdsReady(false);
+      return;
+    }
+    // setTimeout, not requestAnimationFrame or a microtask: a frame callback can
+    // still land inside surface creation, which is the failure being avoided.
+    const id = setTimeout(() => setAdsReady(isAdsAvailable()), ADS_PROBE_DELAY_MS);
+    return () => clearTimeout(id);
   }, [gameStarted]);
 
   /**

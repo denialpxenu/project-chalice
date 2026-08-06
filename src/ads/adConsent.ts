@@ -34,6 +34,8 @@
  * src/storage — see tests/entryGraphPurity.test.ts.
  */
 
+import { adsModuleAllowed } from './adsEnabled';
+
 type ConsentInfoLike = {
   isConsentFormAvailable?: boolean;
   canRequestAds?: boolean;
@@ -57,6 +59,13 @@ let mod: ConsentModuleLike | null | undefined;
 
 const load = (): ConsentModuleLike | null => {
   if (mod !== undefined) return mod;
+  // Kill switch first — same contract as rewardedAd.ts's loader. The UMP SDK
+  // lives in the SAME native package, so honouring the switch here is what
+  // stops a disabled build from resolving it via the consent path instead.
+  if (!adsModuleAllowed()) {
+    mod = null;
+    return mod;
+  }
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const m = require('react-native-google-mobile-ads') as ConsentModuleLike;

@@ -1,13 +1,112 @@
 # Production Publishing Checklist — Marble Universe
 
-Status of the road to a Play Store release with ads. Updated 2026-08-03.
+Status of the road to a Play Store release with ads. Updated 2026-08-07.
 
 **Read `PRODUCT_DECISIONS.md` first** — it is authoritative for what the
 monetisation is *supposed* to be. This file tracks only what remains to ship it.
 
 ---
 
-## 0. Blocking bug, resolved
+## STATE OF PLAY — verified 2026-08-07, not inherited from notes
+
+Every line below was checked against the authoritative system on the date shown,
+not copied forward from an earlier revision of this file.
+
+| Thing | State | How it was checked |
+|---|---|---|
+| Test suite | 69 suites / **755 tests** green | `npm test` |
+| Play app record + API access | exists, service account can open an edit | `scripts/verify_play_credential.js` |
+| AAB uploaded to any track | **none** | androidpublisher `edits/*/bundles` → empty |
+| Store listing copy | title only; short + full descriptions **empty** | androidpublisher `listings/en-US` |
+| Privacy policy | 200 | `curl https://www.onyxmoon.fun/privacy` |
+| SSV endpoint | 200 + healthy body | `curl .../functions/v1/admob-ssv` |
+| Production AdMob ids | **ABSENT** — only the two Supabase vars are set | `eas env:list --environment production` |
+| `adsUsingTestIds` in a production config | **`true`** (i.e. would serve unpaid test ads) | `EXPO_PUBLIC_APP_VARIANT=production npx expo config --type introspect` |
+
+### The WATCH button does NOT crash
+
+Tested on the local AVD against the installed APK running OTA `v0.20.0+noprobe`
+(harness in `mobile/eas-build-preflight`; drive the Windows SDK's `adb.exe` from
+WSL). Sequence: launch → BEGIN → advance to level 2 → offer sheet appears →
+tap `WATCH · +10`.
+
+Result: **no crash.** logcat shows the intended chain — UMP writes consent
+(`UMP_consentModeValues 4444`, `gdprApplies 0`), the GMA SDK initialises, the ad
+request goes out and Google answers `This request is sent from a test device`.
+The emulator has no Play Store / real fill, so the request times out at
+`LOAD_TIMEOUT_MS` and the sheet **stays open** showing *"The ad took too long to
+load. Check your connection and try again."* — which is `reason: 'timeout'`
+rendered by `adOfferCopy`, i.e. the designed soft-failure path.
+
+So the ad plumbing is wired end to end; what is missing is inventory, and
+inventory needs an AdMob app + rewarded unit that do not exist yet. Do not
+"fix" the watch button.
+
+---
+
+## THE ORDERED PATH FROM HERE
+
+Ordering matters — each step needs an artifact from the one before. Steps marked
+**[owner]** cannot be automated from a shell; everything else can.
+
+1. **[owner] Create the AdMob app + rewarded ad unit.**
+   AdMob → Apps → Add app → Android → app name **`Marble Universe`**, package
+   `com.onyxmoon.marblesgenerations`. Then Ad units → **Rewarded**.
+   Yields: `ca-app-pub-…~…` (app id, note the `~`) and `ca-app-pub-…/…`
+   (unit id, note the `/`). Mixing the two up is the usual real error.
+   *Blocks everything else — no ids means no revenue and no way to test fill.*
+
+2. **[owner] Set the SSV URL on that rewarded unit** (it is per-unit, not
+   per-app; a new unit starts with none and pays nobody, silently):
+   `https://frtedkwjcdmlsukxstrv.supabase.co/functions/v1/admob-ssv`
+   The endpoint already answers the console's unsigned "Verify URL" probe with
+   200, so it will save.
+
+3. **Put the ids in the production EAS environment only** (§3.1). Not preview,
+   not development — real ads in a build being spammed by the developer is click
+   fraud and AdMob suspends accounts.
+
+4. **Verify the ids actually landed**, because the config fails *safe* and will
+   silently substitute Google's sample ids:
+   ```bash
+   eas env:list --environment production        # both ADMOB vars present?
+   EXPO_PUBLIC_APP_VARIANT=production npx expo config --type introspect \
+     | grep adsUsingTestIds                    # must now be false
+   ```
+   `true` here means the build serves unpaid test ads.
+
+5. **Write the store listing copy.** Short (80 char) + full (4000 char)
+   descriptions are both **empty** in Play right now. Title is already correct.
+
+6. **[owner] Play Console content gates**: Data Safety (declare Advertising ID —
+   `AD_ID` is in the manifest and an undeclared permission fails review), ads
+   declaration = yes, content rating questionnaire, target audience **not**
+   under-13, and paste the privacy policy URL.
+
+7. **Build the AAB** — `preview` APKs are not Play-eligible:
+   ```bash
+   eas build --platform android --profile production
+   ```
+   Native rebuild is required regardless of OTA state, because the AdMob
+   application id is read from the **manifest** at native init.
+
+8. **[owner] Upload release #1 BY HAND** through Play Console → Internal testing.
+   The API cannot create a package's first release, so `eas submit` failing here
+   is expected, not a broken credential. From release #2 onward:
+   `eas submit --platform android --profile production`.
+
+9. **Confirm a real ad pays.** Install the internal-testing build on hardware,
+   watch one ad, then check the server — not the HUD:
+   `ad_reward_grants` gains a row and `player_tokens.balance` rises. If the HUD
+   moves and the table is empty, something is crediting locally and the wallet is
+   forgeable.
+
+Not on this path: iOS (Apple enrollment still pending), IAP/RevenueCat, PGS
+sign-in, skins — see §5.
+
+---
+
+## 0. Blocking bug, resolved (historical)
 
 **"Cannot create a vessel securely on this device."**
 
@@ -64,12 +163,19 @@ requirements are met:
 Decline is a labelled button, remembered per level — see `src/ads/adOffer.ts`
 for why that memory is load-bearing rather than a nicety.
 
-### 2.2 `custom_data` / user attribution
-`grant_ad_reward()` takes `p_user_id` straight from the SSV query string. The
-client sets it via `setServerSideVerificationOptions({ userId })`. Confirm the
-value is the Supabase `auth.uid()` and nothing else — a client that can set an
-arbitrary `userId` can credit **another** account, or its own repeatedly under
-different ids. The daily cap is per `user_id`, so a spoofable id defeats it.
+### 2.2 User attribution — ✅ CLOSED by migration 0008 (nonce tickets)
+This item described the original hole: `grant_ad_reward(p_user_id, …)` took the
+beneficiary from the SSV query string, which is client-controlled, so a patched
+APK could credit any account *and* bypass the per-`user_id` daily cap by minting
+a fresh uuid per view.
+
+Superseded. `0008_ad_reward_nonce.sql` replaced it with server-issued single-use
+tickets: `open_ad_reward_ticket()` takes **zero arguments** and pins the nonce to
+`auth.uid()`, the client forwards only that opaque nonce as the SSV `userId`, and
+`grant_ad_reward(p_nonce := …)` resolves the beneficiary from the ticket. The
+vulnerable overload was DROPPED rather than kept, so a stale Edge Function deploy
+fails loudly instead of silently using the insecure path. Adversarial coverage in
+`scripts/verify_ad_economy.js`.
 
 ### 2.3 Apply migration 0006 — ✅ APPLIED (0006/0007/0008/0009)
 ```bash
@@ -174,15 +280,26 @@ consent.
 6. Target audience — **not** under-13, or Play Families policy applies (see
    PRODUCT_DECISIONS.md §4) and rewarded ads get much harder.
 
-### 3.4 Play service-account key — ⛔ THE CURRENT BLOCKER
+### 3.4 Play service-account key — ✅ WORKING (verified 2026-08-07)
 
-`eas.json` `submit.production` expects `./.secrets/play-service-account.json`.
-It does not exist. `.secrets/` **is** gitignored (verified:
-`git check-ignore -v` → `.gitignore:64`), so the file is safe to place locally —
-it authorises Play uploads, and committing it would let anyone with repo read
-access publish a release.
+`.secrets/play-service-account.json` exists, is gitignored (`.gitignore:64`), and
+`node scripts/verify_play_credential.js` **PASSES**: the JWT exchanges for an
+androidpublisher token, and an edit opens and deletes against
+`com.onyxmoon.marblesgenerations` — so the app record exists in Play Console and
+the service account holds release permission on it. Cloud project
+`marble-universe-504522`.
 
-**Full step-by-step is in `docs/PLAY_SERVICE_ACCOUNT.md`.** Summary:
+Read-only API probe of Play state, same date:
+
+| Field | State |
+|---|---|
+| tracks | production / beta / alpha / internal all present |
+| bundles / apks | **empty — no AAB has ever been uploaded** |
+| listing title | `Marble Universe` ✅ |
+| short + full description | **both empty (0 chars)** |
+
+**Full step-by-step is in `docs/PLAY_SERVICE_ACCOUNT.md`.** Summary of how it was
+set up, retained because it is the recovery procedure if the key is rotated:
 
 1. Play Console → **Setup → API access** → link a Google Cloud project.
 2. In Cloud Console, create a service account, then a **JSON key**.

@@ -27,6 +27,15 @@ type Calls = string[];
 
 const deps = (over: Partial<Parameters<typeof __setRewardedAdDepsForTests>[0]> = {}, calls: Calls = []) => ({
   isAdsAvailable: () => { calls.push('isAdsAvailable'); return true; },
+  /**
+   * The SDK init step. Recorded in `calls` because its POSITION is the contract:
+   * it must land after the availability check and BEFORE openTicket, so a broken
+   * SDK never burns a ticket from the player's daily allowance.
+   *
+   * This dep was added after these tests were written — nothing in the app ever
+   * called initializeAds(), which is what broke the WATCH tap at level 2.
+   */
+  initializeAds: async () => { calls.push('initializeAds'); return true; },
   openTicket: async () => { calls.push('openTicket'); return { nonce: NONCE, remaining: 4, reason: 'ok' as const }; },
   showRewarded: async (o?: { ssvUserId?: string }) => {
     calls.push(`showRewarded(${o?.ssvUserId ?? 'NONE'})`);
@@ -51,6 +60,7 @@ describe('watchRewardedAd ordering', () => {
     // rather than an assumption that SSV has already landed.
     expect(calls).toEqual([
       'isAdsAvailable',
+      'initializeAds',
       'openTicket',
       'refreshBalance',
       `showRewarded(${NONCE})`,
@@ -60,6 +70,16 @@ describe('watchRewardedAd ordering', () => {
     // with no ticket to resolve and silently pays nobody.
     expect(calls.indexOf('openTicket')).toBeLessThan(
       calls.findIndex((c) => c.startsWith('showRewarded')),
+    );
+    /**
+     * SDK init strictly before the ticket. Two independent reasons:
+     *  - createForAdRequest against an uninitialised SDK fails natively, which is
+     *    what broke the WATCH tap at level 2;
+     *  - initialising AFTER minting would burn a single-use ticket from the
+     *    player's daily allowance whenever init fails.
+     */
+    expect(calls.indexOf('initializeAds')).toBeLessThan(
+      calls.indexOf('openTicket'),
     );
   });
 

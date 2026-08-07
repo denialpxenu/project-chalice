@@ -29,7 +29,7 @@
  * deliberately never crossed at import time -- including in tests.
  */
 
-import { isAdsAvailable, showRewarded } from './rewardedAd';
+import { isAdsAvailable, showRewarded, initializeAds } from './rewardedAd';
 import { ssvUserIdFor } from './ssvIdentity';
 
 /**
@@ -104,6 +104,13 @@ export type WatchOutcome =
 
 type Deps = {
   isAdsAvailable: () => boolean;
+  /**
+   * Initialise the ads SDK. MUST resolve before showRewarded().
+   *
+   * Injected like everything else here so the ordering is testable without a
+   * native module — the ordering IS the contract (see the header).
+   */
+  initializeAds: () => Promise<boolean>;
   openTicket: () => Promise<TicketResult>;
   showRewarded: (opts?: {
     ssvUserId?: string;
@@ -120,6 +127,7 @@ type Deps = {
 
 const realDeps: Deps = {
   isAdsAvailable,
+  initializeAds,
   /**
    * Wrapped rather than referenced directly, so the require() happens at CALL
    * time. Referencing `openAdRewardTicket` here would re-introduce the
@@ -146,6 +154,49 @@ export const watchRewardedAd = async (opts?: {
     // single-use ticket when we cannot show an ad wastes the player's daily
     // allowance for nothing.
     if (!deps.isAdsAvailable()) return { ok: false, reason: 'unavailable' };
+
+    /**
+     * INITIALISE THE SDK BEFORE REQUESTING ANYTHING.
+     *
+     * ========================================================================
+     * WHY — "BREAKS AFTER THE FIRST LEVEL" (2026-08-06)
+     * ========================================================================
+     * `initializeAds()` existed, was fully tested, and had ZERO CALL SITES in
+     * the entire app. Nothing ever initialised the Google Mobile Ads SDK, so
+     * `showRewarded()` called `RewardedAd.createForAdRequest(...)` against an
+     * uninitialised SDK. On Android that is a native-side failure on the WATCH
+     * tap, and the first moment a player can ever tap WATCH is level 2 —
+     * AD_OFFER_FIRST_LEVEL — i.e. immediately after finishing level 1.
+     *
+     * It is normally masked because the SDK self-initialises from the
+     * APPLICATION_ID in AndroidManifest at app start. But app.config.js sets
+     * `delayAppMeasurementInit: true` (a deliberate compliance choice, so the
+     * SDK does not fire measurement before the UMP form is answered), and that
+     * makes an EXPLICIT initialize() mandatory rather than optional.
+     *
+     * So the two config decisions were individually correct and jointly broken,
+     * and the missing call was invisible: every unit test injects its own deps,
+     * and the previous grey-screen bugs meant no build ever reached level 2.
+     *
+     * Ordering is load-bearing and matches adConsent.ts's contract: consent is
+     * resolved by the CALLER before this runs (app/index.tsx's onWatchAd), then
+     * the SDK is initialised, and only then is an ad requested. Initialising
+     * before consent would let the SDK request a personalised ad before the
+     * form is answered.
+     *
+     * Idempotent and never throws — safe to call on every watch tap.
+     */
+    const ready = await deps.initializeAds();
+    if (!ready) {
+      /**
+       * Report 'unavailable' rather than 'error'. A failed init means no ad can
+       * be served, which is exactly what 'unavailable' describes, and the UI
+       * copy for it does not blame the player or promise a retry that cannot
+       * work. Crucially this returns BEFORE minting a ticket, so a broken SDK
+       * never burns a view from the player's daily allowance.
+       */
+      return { ok: false, reason: 'unavailable' };
+    }
 
     const ticket = await deps.openTicket();
     if (!ticket.nonce) {
@@ -217,6 +268,16 @@ export const watchRewardedAd = async (opts?: {
 
 /** Test seams. */
 export const __setRewardedAdDepsForTests = (d: Partial<Deps>): void => {
+  /**
+   * Spread over realDeps, so a test that overrides only some deps still gets a
+   * WORKING initializeAds rather than undefined.
+   *
+   * This matters beyond convenience: `initializeAds` was added to the flow after
+   * these tests were written, and every existing test injects its own deps. If
+   * the seam did not fall back, each of them would call `undefined()` and the
+   * suite would fail for a reason unrelated to what it asserts — which invites
+   * "fixing" it by removing the init call, reintroducing the bug.
+   */
   deps = { ...realDeps, ...d };
 };
 export const __resetRewardedAdDepsForTests = (): void => {

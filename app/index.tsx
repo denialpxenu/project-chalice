@@ -21,8 +21,7 @@ import {
   recordDecline,
   recordWatched,
 } from '../src/ads/adOffer';
-import { isAdsAvailable } from '../src/ads/rewardedAd';
-import { ADS_ENABLED, ADS_PROBE_DELAY_MS } from '../src/ads/adsEnabled';
+import { ADS_ENABLED } from '../src/ads/adsEnabled';
 import { ensureConsent } from '../src/ads/adConsent';
 import { watchRewardedAd } from '../src/ads/rewardedFlow';
 import { adOfferNotice, shouldKeepOfferOpen } from '../src/ads/adOfferCopy';
@@ -37,7 +36,7 @@ import {
 } from '../src/net/vesselClient';
 
 // Version line for OTA verification — shown in HUD.
-const OTA_TAG = 'v0.19.0+adsinit';
+const OTA_TAG = 'v0.20.0+noprobe';
 
 // Zoom is a MULTIPLIER on the auto-fit distance, not an absolute distance, so
 // framing stays correct as the vessel grows each level.
@@ -67,7 +66,13 @@ export default function GameScreen() {
    * because both are async/native lookups; calling them during render would
    * hit a native bridge on every frame.
    */
-  const [adsReady, setAdsReady] = useState(false);
+  /**
+   * NO `adsReady` STATE. Deliberately removed — see the long comment further
+   * down. Any state holding "is the ads module loadable" can only be populated by
+   * require()ing a native module during gameplay, which is the exact thing that
+   * grey-screened and then crashed the entry paths. `moduleAvailable` reads the
+   * build-time flag instead.
+   */
   const [adConsented, setAdConsented] = useState(false);
   const [adQuotaRemaining, setAdQuotaRemaining] = useState<number | null>(null);
   const [declinedAdLevels, setDeclinedAdLevels] = useState<number[]>([]);
@@ -193,42 +198,41 @@ export default function GameScreen() {
   }, [gameStarted, reveal]);
 
   /**
-   * Ads availability, resolved LATE. CONSENT IS NOT GATHERED HERE.
+   * ADS AVAILABILITY IS NO LONGER PROBED DURING GAMEPLAY AT ALL.
    *
    * ============================================================================
-   * WHY THE PROBE IS DEFERRED — THIRD GREY SCREEN (2026-08-06)
+   * WHY THE DEFERRED PROBE WAS ALSO WRONG (2026-08-06, third and fourth reports)
    * ============================================================================
-   * Commit 33cedac removed the `await ensureConsent()` from this effect because
-   * the UMP form is a native activity that raced the expo-gl surface. That was
-   * correct but INCOMPLETE: the effect still called `isAdsAvailable()` during
-   * mount, and that function's entire job is to
-   * `require('react-native-google-mobile-ads')`.
+   * History of this one effect, because each fix was partial:
+   *   1. It awaited ensureConsent() at mount -> UMP native activity raced the
+   *      expo-gl surface -> grey screen. Consent moved to the watch tap.
+   *   2. It still called isAdsAvailable() at mount, which require()s the AdMob
+   *      native module -> same race, same grey screen. Probe deferred 4s.
+   *   3. The app then crashed ~5s into the vessel screen — i.e. right after that
+   *      4s timer fired. A DELAY IS NOT A FIX. It moved the native require off
+   *      the mount and onto an arbitrary later moment, which is still a race,
+   *      just one that is harder to attribute.
    *
-   * On Android that require resolves the Google Mobile Ads native package on the
-   * JS thread at the precise moment `expo-gl` is creating the surface this screen
-   * renders into. The dialog was removed; the native touch that raced the surface
-   * was not. Begin, create and join all mount this component, which is why all
-   * three grey-screened identically for a second time.
+   * So the eager probe is gone. `moduleAvailable` is now the BUILD-TIME constant
+   * `ADS_ENABLED`, which touches nothing native and cannot race anything.
    *
-   * So the probe now waits `ADS_PROBE_DELAY_MS` after entry. Nothing is lost:
-   * `adsReady` only gates the offer sheet, the earliest possible offer is level 2
-   * (see AD_OFFER_FIRST_LEVEL), and a player cannot reach level 2 in that window.
+   * Actual availability is discovered where it is actually needed: inside
+   * `watchRewardedAd()` on the WATCH tap, which already calls isAdsAvailable()
+   * first and resolves `{ok:false, reason:'unavailable'}` without throwing. By
+   * then the surface has been live for seconds and the player has asked for an
+   * ad, so a native load is both safe and expected.
    *
-   * `ADS_ENABLED` short-circuits the probe entirely, so an OTA with
-   * `EXPO_PUBLIC_ADS_ENABLED=false` never resolves the module at all — that is
-   * the bisect lever, and it must stay ahead of the timer.
+   * THE TRADE-OFF, STATED PLAINLY: on a build with no ads module (Expo Go, or a
+   * pre-ads binary receiving this OTA) the offer sheet can now appear and the
+   * WATCH tap will report "no ads right now" instead of the sheet being hidden.
+   * That is a strictly better failure than a crash on the entry path, and
+   * `adOfferNotice()` already has non-blaming copy for exactly this outcome.
+   *
+   * DO NOT reintroduce an eager probe, on a timer or otherwise. If the offer
+   * sheet must be hidden on module-less builds, gate it on a value that is known
+   * WITHOUT loading the module (a build flag, or a result cached from a previous
+   * successful tap) — never on a fresh native require during gameplay.
    */
-  useEffect(() => {
-    if (!gameStarted) return;
-    if (!ADS_ENABLED) {
-      setAdsReady(false);
-      return;
-    }
-    // setTimeout, not requestAnimationFrame or a microtask: a frame callback can
-    // still land inside surface creation, which is the failure being avoided.
-    const id = setTimeout(() => setAdsReady(isAdsAvailable()), ADS_PROBE_DELAY_MS);
-    return () => clearTimeout(id);
-  }, [gameStarted]);
 
   /**
    * Refresh the SERVER's ad quota whenever a cadence level comes up.
@@ -285,7 +289,14 @@ export default function GameScreen() {
     watchedLevels: watchedAdLevels,
     otherModalVisible: guessVisible || rosterOpen || settingsOpen || reveal !== null,
     gate: {
-      moduleAvailable: adsReady,
+      /**
+       * The BUILD-TIME flag, not a runtime probe.
+       *
+       * Reading `ADS_ENABLED` touches nothing native, so it cannot race the GL
+       * surface. Whether the module actually loads is discovered on the WATCH
+       * tap inside watchRewardedAd(), which handles absence as a typed outcome.
+       */
+      moduleAvailable: ADS_ENABLED,
       /**
        * Deliberately TRUE regardless of `adConsented`.
        *

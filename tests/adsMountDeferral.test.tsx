@@ -73,7 +73,7 @@ jest.mock('../src/ads/rewardedFlow', () => ({
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { fireEvent } from '@testing-library/react-native';
 import GameScreen from '../app/index';
-import { ADS_PROBE_DELAY_MS, ADS_ENABLED } from '../src/ads/adsEnabled';
+import { ADS_PROBE_DELAY_MS } from '../src/ads/adsEnabled';
 
 const renderScreen = () =>
   render(
@@ -127,26 +127,31 @@ describe('ads native module is not touched during game-screen mount', () => {
     expect(consentCalls).toHaveLength(0);
   });
 
-  it('probes availability only after the deferral elapses', async () => {
+  it('NEVER probes availability during gameplay, however long we wait', async () => {
     const screen = renderScreen();
     await pressBegin(screen);
 
-    // Just short of the deadline: still nothing.
+    /**
+     * REWRITTEN 2026-08-06 (fourth report). This test previously asserted that
+     * the probe DID fire once ADS_PROBE_DELAY_MS elapsed — it enforced the
+     * deferral rather than forbidding the load.
+     *
+     * That was wrong, and it passed while the app crashed ~5s into the vessel
+     * screen: right after the 4s timer fired. A deferred native require is still
+     * a race, just a later and harder-to-attribute one. The eager probe is gone
+     * entirely; availability is resolved on the WATCH tap inside the flow.
+     *
+     * Waiting far beyond any plausible deferral is the point — a future
+     * "just bump the delay" fix must fail here.
+     */
     await act(async () => {
-      jest.advanceTimersByTime(ADS_PROBE_DELAY_MS - 1);
+      jest.advanceTimersByTime(ADS_PROBE_DELAY_MS * 10);
     });
     expect(availabilityCalls).toHaveLength(0);
+    expect(consentCalls).toHaveLength(0);
 
-    await act(async () => {
-      jest.advanceTimersByTime(2);
-    });
-    // Only meaningful when ads are enabled in this environment; the kill-switch
-    // case is covered by its own suite below.
-    if (ADS_ENABLED) {
-      expect(availabilityCalls).toHaveLength(1);
-    } else {
-      expect(availabilityCalls).toHaveLength(0);
-    }
+    // And the screen is still alive, i.e. nothing was traded for that safety.
+    expect(screen.queryByTestId('level-pill')).toBeTruthy();
   });
 
   it('does not probe again on re-render, and cleans up its timer', async () => {

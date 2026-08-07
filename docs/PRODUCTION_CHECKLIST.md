@@ -186,11 +186,18 @@ access publish a release.
 
 1. Play Console → **Setup → API access** → link a Google Cloud project.
 2. In Cloud Console, create a service account, then a **JSON key**.
-3. Back in Play Console, grant that account **Release manager** (or at minimum
+3. **Enable the Android Publisher API on that Cloud project** —
+   `gcloud services enable androidpublisher.googleapis.com --project <id>`.
+   Creating the service account does NOT enable the API it calls; the resulting
+   error reads like a Play permissions problem and sends you to the wrong console.
+4. Back in Play Console, grant that account **Release manager** (or at minimum
    *Releases: create and edit, release to testing tracks*) on the app.
-4. Save the JSON to `.secrets/play-service-account.json`.
-5. Verify with `eas submit --platform android --profile production --dry-run`
-   before spending a real build.
+5. Save the JSON to `.secrets/play-service-account.json`.
+6. Verify with `node scripts/verify_play_credential.js` before spending a real
+   build. **There is no `eas submit --dry-run`** — that flag does not exist and
+   this checklist previously named it in error. `eas submit` has no no-op mode, so
+   the script talks to the Play API directly (opens and deletes an edit; uploads
+   nothing). See `docs/PLAY_SERVICE_ACCOUNT.md` §6.
 
 **Two ordering traps.** The app record must exist in Play Console *before* the
 service account can be granted permission on it. And the **very first** AAB for a

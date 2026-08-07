@@ -128,20 +128,50 @@ console.log('has key', !!k.private_key)"
 # type must be 'service_account'
 ```
 
-Then a real dry run — this authenticates against Play without uploading:
+Then verify the credential against Google for real:
 
 ```bash
-npx eas-cli@latest submit --platform android --profile production --dry-run
+node scripts/verify_play_credential.js
 ```
+
+**There is NO `eas submit --dry-run`.** This doc used to say there was. That flag
+does not exist on `eas submit` (checked against eas-cli 21.7.0) and the command
+fails with `Nonexistent flag: --dry-run` *before authenticating*, so it tells you
+nothing about the credential. `eas submit` also has no no-op mode — the only way
+it exercises the key is by really submitting a build. That is why verification
+bypasses EAS and talks to the Play Developer API directly.
+
+The script signs a JWT with the key, exchanges it for an androidpublisher token,
+then opens and immediately deletes a Play "edit" against the real package name.
+It uploads nothing and changes nothing, but it proves the key is live AND that
+the account has package-level access.
 
 Failure modes and what they mean:
 
 | Error | Cause |
 |---|---|
-| `The current user has insufficient permissions` | Step 5 not done, or still propagating |
-| `Package not found` | App record does not exist (step 1) |
-| `Invalid JWT / invalid_grant` | Clock skew, or the key was deleted in Cloud Console |
-| `APK/AAB not found` | Expected on a dry run with no build — auth still succeeded |
+| `Google Play Android Developer API has not been used in project ... or it is disabled` | **A GOOGLE CLOUD problem, not a Play one.** Enable the API — see §6.1. Granting Play permissions will not fix it. |
+| `invalid_grant` on token exchange | Key deleted/revoked in Cloud Console, or this machine's clock is skewed |
+| `private_key contains no real newlines` | Key was stored with escaped `\n`; restore the original file |
+| 403 *with* a permissions message | Step 5 not done, or still propagating |
+| 404 / `Package not found` | App record does not exist (step 1) |
+
+### 6.1 Enable the Android Publisher API
+
+Creating the service account does **not** enable the API it calls. These are two
+separate steps in two different consoles, and skipping this one produces an error
+that reads like a permissions problem — sending you to Play Console to re-grant
+access that was already correct.
+
+```bash
+gcloud services enable androidpublisher.googleapis.com --project <project_id>
+```
+
+Or in the browser:
+`https://console.cloud.google.com/apis/library/androidpublisher.googleapis.com?project=<project_id>`
+
+Use the `project_id` printed by the verify script. Allow a few minutes for
+propagation, then re-run the script.
 
 ---
 

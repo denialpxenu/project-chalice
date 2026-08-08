@@ -86,6 +86,20 @@ module.exports = ({ config }) => {
           delayAppMeasurementInit: true,
           optimizeInitialization: true,
           optimizeAdLoading: true,
+          /**
+           * iOS 14.5+ compliance. The GMA SDK uses the IDFA for personalised
+           * ads, which requires the ATT prompt, which requires this Info.plist
+           * string — without it the prompt no-ops and App Review rejects the
+           * IDFA usage. Copy must state the PURPOSE per Apple's rules.
+           */
+          userTrackingUsageDescription:
+            'This lets us show ads that are more relevant to you. Watching ads earns you tokens either way.',
+          /**
+           * SKAdNetwork: privacy-preserving install attribution for the users
+           * who deny ATT (most of them). Google's own id; the config plugin
+           * merges the full partner list from the SDK at prebuild.
+           */
+          skAdNetworkItems: ['cstr6suwn9.skadnetwork'],
         },
       ],
     ],

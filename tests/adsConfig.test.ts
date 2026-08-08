@@ -197,6 +197,26 @@ describe('android permissions', () => {
   });
 });
 
+describe('ios ads compliance', () => {
+  it('sets an ATT usage description (App Store review rejects ads SDKs without one)', () => {
+    // iOS 14.5+: the GMA SDK triggers the AppTrackingTransparency prompt for
+    // personalised ads. Info.plist must carry NSUserTrackingUsageDescription
+    // or the prompt silently no-ops and App Review flags the SDK's IDFA use.
+    const opts = adsPlugin(loadConfig({}));
+    expect(typeof opts.userTrackingUsageDescription).toBe('string');
+    expect((opts.userTrackingUsageDescription as string).length).toBeGreaterThan(20);
+    // Apple requires the copy to say what tracking is FOR, not just "tracking".
+    expect(opts.userTrackingUsageDescription).toMatch(/ads?/i);
+  });
+
+  it('includes Google\'s SKAdNetwork id so attribution works when ATT is denied', () => {
+    // Without SKAdNetwork entries, iOS installs from ads are unattributable and
+    // eCPM collapses. cstr6suwn9 is Google's own; the plugin merges the rest.
+    const opts = adsPlugin(loadConfig({}));
+    expect(opts.skAdNetworkItems).toContain('cstr6suwn9.skadnetwork');
+  });
+});
+
 describe('sdk init options', () => {
   it('delays app-measurement init until consent is resolved', () => {
     // Without it the SDK can fire measurement before the UMP form is answered.

@@ -1,6 +1,6 @@
 # Production Publishing Checklist — Marble Universe
 
-Status of the road to a Play Store release with ads. Updated 2026-08-07.
+Status of the road to a Play Store release with ads. Updated 2026-08-08.
 
 **Read `PRODUCT_DECISIONS.md` first** — it is authoritative for what the
 monetisation is *supposed* to be. This file tracks only what remains to ship it.
@@ -14,14 +14,14 @@ not copied forward from an earlier revision of this file.
 
 | Thing | State | How it was checked |
 |---|---|---|
-| Test suite | 69 suites / **755 tests** green | `npm test` |
+| Test suite | 74 suites / **805 tests** green | `npm test` |
 | Play app record + API access | exists, service account can open an edit | `scripts/verify_play_credential.js` |
-| AAB uploaded to any track | **none** | androidpublisher `edits/*/bundles` → empty |
+| AAB on internal track | **versionCode 2 uploaded + committed 2026-08-08** (build `a31024ff`, sha256 `21627abd…`) | `scripts/upload_play_internal.js` output |
 | Store listing copy | title only; short + full descriptions **empty** | androidpublisher `listings/en-US` |
 | Privacy policy | 200 | `curl https://www.onyxmoon.fun/privacy` |
 | SSV endpoint | 200 + healthy body | `curl .../functions/v1/admob-ssv` |
-| Production AdMob ids | **ABSENT** — only the two Supabase vars are set | `eas env:list --environment production` |
-| `adsUsingTestIds` in a production config | **`true`** (i.e. would serve unpaid test ads) | `EXPO_PUBLIC_APP_VARIANT=production npx expo config --type introspect` |
+| Production AdMob ids | **SET 2026-08-08** — app id `…~2659599728`, rewarded unit `…/3088225545` | `eas env:list --environment production` |
+| `adsUsingTestIds` in a production config | **`false`** — real publisher id present in the built AAB manifest (1 hit), sample id absent (0 hits) | rendered `app.config.js` under production env + binary grep of the AAB |
 
 ### The WATCH button does NOT crash
 

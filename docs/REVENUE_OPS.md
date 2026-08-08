@@ -124,17 +124,15 @@ UGC skins (uploaded textures) have a separate, moderated path — see
 called with service_role. Moderation queue check is in that doc; a weekly look
 is enough until submissions exist.
 
-## Open item
+## Open items — RESOLVED 2026-08-08
 
-- **Migration 0010 (`world_skins()` read RPC) is written but NOT APPLIED** —
-  no DDL credential on this machine (the `sbp_` PAT in past session logs has
-  been rotated/expired; DB password never stored). Until it is applied, skins
-  can be bought and selected but visitors see defaults. Apply with either:
-  ```bash
-  # PAT route (preferred; Dashboard → Account → Access Tokens):
-  SUPABASE_ACCESS_TOKEN='sbp_…' node scripts/apply_migration_api.js supabase/migrations/0010_world_skins.sql
-  # or DB-password route:
-  PGPASSWORD='…' node scripts/apply_migration.js supabase/migrations/0010_world_skins.sql
-  ```
-  then verify: `SELECT * FROM public.world_skins(NULL);` returns one row of
-  four NULLs, and the anon-key RPC probe returns 200.
+- **Migration 0010 — ✅ APPLIED** via the Management API (`sbp_` PAT). Verified:
+  `world_skins(NULL)` returns one row of four NULLs both direct and over
+  PostgREST with the shipped anon key (HTTP 200); `has_function_privilege`
+  confirms anon + authenticated can EXECUTE.
+- **Revenue report — ✅ CONFIGURED.** The `hermes` `sb_secret_…` key is at
+  `~/.hermes/secrets/chalice-service-role` (0600). First run returned real
+  numbers (0 views — no AdMob unit yet; 120 tokens float from guess rewards).
+- Credentials on this machine: `~/.hermes/secrets/chalice-sbp-pat` (DDL +
+  functions deploy), `~/.hermes/secrets/chalice-service-role` (read-only
+  reporting). Both 0600, both outside every repo.

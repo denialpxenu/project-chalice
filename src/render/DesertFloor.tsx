@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import * as THREE from 'three';
-import { SAND_COLOR, SAND_FAR_COLOR } from './desertPalette';
+import { useSkinStore } from '../skins/skinStore';
+import { desertSkin } from '../skins/skinDefs';
 
 /**
  * Open desert floor.
@@ -45,6 +46,13 @@ function flatCenterFalloff(x: number, z: number): number {
 }
 
 export function DesertFloor() {
+  /**
+   * Skin-driven sand colour. The default pack equals desertPalette's
+   * SAND_COLOR (parity-tested), so the fog/horizon agreement that palette file
+   * guards is preserved for anyone who has not selected a desert skin.
+   */
+  const desertKey = useSkinStore((s) => s.selection.desert);
+  const skin = desertSkin(desertKey);
   const geometry = useMemo(() => {
     const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEGMENTS, SEGMENTS);
     const pos = geo.attributes.position as THREE.BufferAttribute;
@@ -70,7 +78,7 @@ export function DesertFloor() {
       receiveShadow
     >
       <meshStandardMaterial
-        color={SAND_COLOR}
+        color={skin.sandColor}
         roughness={0.95}
         metalness={0.02}
         // Sand is a diffuse dielectric — flat shading off, no env contribution
@@ -99,13 +107,15 @@ const FAR_DUNES: Array<{ pos: [number, number, number]; scale: [number, number, 
 ];
 
 export function FarDunes() {
+  const desertKey = useSkinStore((s) => s.selection.desert);
+  const skin = desertSkin(desertKey);
   return (
     <group>
       {FAR_DUNES.map((d, i) => (
         <mesh key={i} position={d.pos} scale={d.scale}>
           {/* Low-poly hemisphere-ish blob; half the sphere is below the sand. */}
           <sphereGeometry args={[1, 18, 10]} />
-          <meshStandardMaterial color={SAND_FAR_COLOR} roughness={1} metalness={0} />
+          <meshStandardMaterial color={skin.sandFarColor} roughness={1} metalness={0} />
         </mesh>
       ))}
     </group>

@@ -35,7 +35,8 @@ import * as THREE from 'three';
  * marble radius so it does not read as a gap.
  */
 
-const MARBLE_COLORS = ['#22D3EE', '#A78BFA', '#FB7185', '#FBBF24', '#34D399'];
+import { useSkinStore } from '../skins/skinStore';
+import { marbleSkin } from '../skins/skinDefs';
 
 /** Keep the fill just clear of the glass to avoid z-fighting on the wall. */
 const WALL_INSET = 0.985;
@@ -72,6 +73,15 @@ export function SettledFill({
   const height = Math.max(0, surfaceY - bottomY);
 
   /**
+   * The settled column stands in for real marbles, so it MUST use the same
+   * skin palette as MarbleSwarm — a cobalt swarm settling into an amber column
+   * would read as the fill "eating" the player's paid skin.
+   */
+  const marbleKey = useSkinStore((s) => s.selection.marble);
+  const skin = marbleSkin(marbleKey);
+  const palette = skin.palette;
+
+  /**
    * Per-facet colour variation, so the side reads as many marbles rather than one
    * solid mass. Built once per geometry rather than per frame — the palette is
    * static and this runs on the JS thread.
@@ -95,8 +105,8 @@ export function SettledFill({
       const qx = Math.round(pos.getX(i) / Math.max(0.03, marbleRadius));
       const qy = Math.round(pos.getY(i) / Math.max(0.03, marbleRadius * 2));
       const qz = Math.round(pos.getZ(i) / Math.max(0.03, marbleRadius));
-      const idx = Math.abs(qx * 73 + qy * 151 + qz * 37) % MARBLE_COLORS.length;
-      c.set(MARBLE_COLORS[idx]);
+      const idx = Math.abs(qx * 73 + qy * 151 + qz * 37) % palette.length;
+      c.set(palette[idx]);
       // Darken with depth: a pile is self-shadowing, and an evenly lit column
       // reads as a glowing tube.
       const t = (pos.getY(i) + height / 2) / Math.max(1e-6, height);
@@ -107,7 +117,7 @@ export function SettledFill({
     }
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     return geo;
-  }, [height, surfaceRadius, bottomRadius, marbleRadius]);
+  }, [height, surfaceRadius, bottomRadius, marbleRadius, palette]);
 
   /**
    * Studded top cap: a ring-packed disc of real marble spheres at the surface.
@@ -148,13 +158,13 @@ export function SettledFill({
     const arr = new Float32Array(Math.max(1, studMatrices.length) * 3);
     const c = new THREE.Color();
     for (let i = 0; i < studMatrices.length; i += 1) {
-      c.set(MARBLE_COLORS[(i * 3) % MARBLE_COLORS.length]);
+      c.set(palette[(i * 3) % palette.length]);
       arr[i * 3 + 0] = c.r;
       arr[i * 3 + 1] = c.g;
       arr[i * 3 + 2] = c.b;
     }
     return arr;
-  }, [studMatrices]);
+  }, [studMatrices, palette]);
 
   if (!geometry || height <= 0) return null;
 

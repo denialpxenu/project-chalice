@@ -1,5 +1,7 @@
 import React from 'react';
 import { getMarbleMaps } from './marbleTexture';
+import { useSkinStore } from '../skins/skinStore';
+import { pedestalSkin } from '../skins/skinDefs';
 
 type PedestalProps = {
   position?: [number, number, number];
@@ -27,6 +29,13 @@ export function Pedestal({
   height = 0.6,
 }: PedestalProps) {
   const { map, roughnessMap } = getMarbleMaps();
+  /**
+   * Skin params multiply over the procedural marble maps rather than replacing
+   * them — the veining survives, and a dark skin reads as dark stone instead of
+   * flat paint. Default pack = the original constants (parity-tested).
+   */
+  const pedestalKey = useSkinStore((s) => s.selection.pedestal);
+  const skin = pedestalSkin(pedestalKey);
 
   return (
     <group position={position}>
@@ -36,10 +45,10 @@ export function Pedestal({
         <meshPhysicalMaterial
           map={map}
           roughnessMap={roughnessMap}
-          color="#FFFFFF"
-          roughness={0.25}
+          color={skin.baseColor}
+          roughness={skin.roughness}
           metalness={0}
-          clearcoat={0.45}
+          clearcoat={skin.clearcoat}
           clearcoatRoughness={0.18}
         />
       </mesh>
@@ -49,10 +58,10 @@ export function Pedestal({
         <meshPhysicalMaterial
           map={map}
           roughnessMap={roughnessMap}
-          color="#FFFFFF"
-          roughness={0.18}
+          color={skin.baseColor}
+          roughness={skin.roughness * 0.72}
           metalness={0}
-          clearcoat={0.6}
+          clearcoat={Math.min(1, skin.clearcoat * (4 / 3))}
           clearcoatRoughness={0.12}
         />
       </mesh>

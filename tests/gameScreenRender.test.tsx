@@ -29,6 +29,9 @@ jest.mock('../src/render/PinchZoomArea', () => ({
 
 // Network layer: resolve empty/neutral values, never reject.
 jest.mock('../src/net/vesselClient', () => ({
+  // skinsClient imports getSupabase from this module; null = offline, the
+  // fail-soft path (skin fetches resolve null and the store keeps defaults).
+  getSupabase: jest.fn(() => null),
   fetchGuessOptions: jest.fn(async () => null),
   fetchGuessResult: jest.fn(async () => null),
   fetchTokenBalance: jest.fn(async () => null),

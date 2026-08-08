@@ -13,6 +13,7 @@ import { VesselRoster } from '../src/components/VesselRoster';
 import { GuessPicker } from '../src/components/GuessPicker';
 import { GuessRevealSheet } from '../src/components/GuessRevealSheet';
 import { AdOfferSheet } from '../src/components/AdOfferSheet';
+import { useSkinStore } from '../src/skins/skinStore';
 import { shouldPromptGuess, shouldShowReveal } from '../src/game/guessFlow';
 import { hudFillText, spawnSubLabel } from '../src/game/hudText';
 import {
@@ -137,6 +138,15 @@ export default function GameScreen() {
     const id = setInterval(() => reconcile(), 250);
     return () => clearInterval(id);
   }, [gameStarted, reconcile]);
+
+  // Fetch the world's skin selections once per world/level. Level is in the
+  // deps so a co-op partner's mid-session skin change is picked up at the next
+  // vessel without polling — skins are cosmetic, a one-level lag is fine.
+  // fetchWorldSkins keeps prior state on failure (see skinStore).
+  useEffect(() => {
+    if (!gameStarted) return;
+    void useSkinStore.getState().refreshWorldSkins(worldId);
+  }, [gameStarted, worldId, level]);
 
   // Auto-advance when full
   useEffect(() => {

@@ -17,6 +17,7 @@ import {
 } from '../net/vesselClient';
 import { loadOwnerToken } from '../net/worldMembership';
 import { formatShareCode } from '../net/shareCode';
+import { SkinShop } from './SkinShop';
 
 /**
  * Vessel roster — opened by tapping the level pill.
@@ -54,6 +55,7 @@ export function VesselRoster({ visible, onClose, worldId }: VesselRosterProps) {
   const [ownerToken, setOwnerToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [toggleError, setToggleError] = useState<string | null>(null);
+  const [shopOpen, setShopOpen] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -92,6 +94,22 @@ export function VesselRoster({ visible, onClose, worldId }: VesselRosterProps) {
   );
 
   if (!visible) return null;
+
+  /**
+   * The shop replaces (not stacks on) the roster sheet — two stacked sheets
+   * swallow each other's presses on Android, the same reason the ad gate
+   * stands down for the guess picker.
+   */
+  if (shopOpen) {
+    return (
+      <SkinShop
+        visible
+        onClose={() => setShopOpen(false)}
+        worldId={info?.worldId ?? worldId}
+        ownerToken={ownerToken}
+      />
+    );
+  }
 
   const total = rows.reduce((sum, r) => sum + r.amount, 0);
 
@@ -180,6 +198,19 @@ export function VesselRoster({ visible, onClose, worldId }: VesselRosterProps) {
                 creator can change this
               </Text>
             )}
+
+            {/* Skins entry point. Everyone can BUY (entitlements are per-player);
+                only the owner can change what the vessel wears, and the shop
+                explains that rather than hiding. */}
+            <TouchableOpacity
+              style={styles.skinsBtn}
+              onPress={() => setShopOpen(true)}
+              testID="open-skin-shop"
+              accessibilityRole="button"
+              accessibilityLabel="Open skins"
+            >
+              <Text style={styles.skinsBtnText}>SKINS</Text>
+            </TouchableOpacity>
           </>
         )}
       </View>
@@ -254,5 +285,20 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     borderTopWidth: 1,
     borderTopColor: 'rgba(255,248,236,0.14)',
+  },
+  skinsBtn: {
+    marginTop: 14,
+    backgroundColor: 'rgba(165,180,252,0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(165,180,252,0.45)',
+    borderRadius: 12,
+    paddingVertical: 11,
+    alignItems: 'center',
+  },
+  skinsBtnText: {
+    color: '#C7D2FE',
+    fontSize: 13,
+    fontWeight: '800',
+    letterSpacing: 1.4,
   },
 });

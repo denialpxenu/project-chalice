@@ -365,7 +365,11 @@ eas submit --platform android --profile production   # -> internal track, draft
   first. `expo-in-app-purchases` is deprecated; use RevenueCat.
 - **PGS sign-in** — §1. Requires the durable-session work (done) plus an Edge
   Function for token verification.
-- **Skins** — §3. Depends on entitlements, which depend on identity.
+- **Skins** — §3. **Client + shop shipped 2026-08-07** (catalogue, purchase,
+  per-vessel selection, four skinnable surfaces, `docs/REVENUE_OPS.md` for the
+  drop pipeline). Remaining: apply migration `0010_world_skins.sql` (needs a
+  DDL credential — see REVENUE_OPS "Open item"), and UGC upload UI (server
+  side fully built in 0009; moderated, see `docs/UGC_SKINS.md`).
 - **iOS** — `ios.bundleIdentifier` is set and D-U-N-S is obtained, but Apple
   Developer enrollment is still pending. `app.config.js` already emits
   `iosAppId` and `SKAdNetworkItems` support is in the plugin. iOS additionally

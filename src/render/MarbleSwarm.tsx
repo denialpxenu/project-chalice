@@ -4,13 +4,13 @@ import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { useGameStore } from '../state/store';
 import { useSettingsStore } from '../state/settingsStore';
+import { useSkinStore } from '../skins/skinStore';
+import { marbleSkin } from '../skins/skinDefs';
 import { getQualityProfile } from './quality';
 
 type MarbleSwarmProps = {
   bodies: CANNON.Body[];
 };
-
-const MARBLE_COLORS = ['#22D3EE', '#A78BFA', '#FB7185', '#FBBF24', '#34D399'];
 
 /**
  * Renders all marble bodies using a single InstancedMesh for performance.
@@ -28,21 +28,29 @@ export function MarbleSwarm({ bodies }: MarbleSwarmProps) {
   const marbleRadius = useGameStore((s) => s.marbleRadius);
   const quality = useSettingsStore((s) => s.quality);
   const profile = getQualityProfile(quality);
+  /**
+   * Skin pack for this world's marbles. Subscribing to only the key keeps this
+   * component off the skin store's other churn; the pack itself is resolved via
+   * marbleSkin(), which fails soft to the default for unknown/stale keys.
+   */
+  const marbleKey = useSkinStore((s) => s.selection.marble);
+  const skin = marbleSkin(marbleKey);
   const dummy = useMemo(() => new THREE.Object3D(), []);
   // Allocate a big upper bound; we'll only set the first `bodies.length` slots.
   const CAPACITY = 2000;
 
-  // Per-instance color buffer (one color per marble, picked at index time)
+  // Per-instance color buffer (one color per marble, picked at index time).
+  // Keyed on the palette so a skin change refills the buffer.
   const colorAttr = useMemo(() => {
     const arr = new Float32Array(CAPACITY * 3);
     for (let i = 0; i < CAPACITY; i++) {
-      const c = new THREE.Color(MARBLE_COLORS[i % MARBLE_COLORS.length]);
+      const c = new THREE.Color(skin.palette[i % skin.palette.length]);
       arr[i * 3 + 0] = c.r;
       arr[i * 3 + 1] = c.g;
       arr[i * 3 + 2] = c.b;
     }
     return new THREE.InstancedBufferAttribute(arr, 3);
-  }, []);
+  }, [skin.palette]);
 
   useFrame(() => {
     const mesh = meshRef.current;
@@ -78,8 +86,11 @@ export function MarbleSwarm({ bodies }: MarbleSwarmProps) {
       </sphereGeometry>
       <meshStandardMaterial
         vertexColors
-        metalness={profile.shadows ? 0.4 : 0.25}
-        roughness={0.3}
+        // Skin surface params. The low quality tier damps metalness the same
+        // proportion the old constants did (0.25/0.4), because without shadows
+        // a fully metallic surface reads as flat grey under the desert light.
+        metalness={profile.shadows ? skin.metalness : skin.metalness * 0.625}
+        roughness={skin.roughness}
         flatShading={!profile.shadows && profile.marbleSegments <= 8}
       />
     </instancedMesh>

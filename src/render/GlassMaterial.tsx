@@ -2,6 +2,8 @@ import React, { useMemo } from 'react';
 import * as THREE from 'three';
 import { useThree } from '@react-three/fiber/native';
 import { supportsTransmission } from './glCapabilities';
+import { useSkinStore } from '../skins/skinStore';
+import { glassSkin } from '../skins/skinDefs';
 
 /**
  * Glass material for the vessel, with a hard runtime fallback.
@@ -28,11 +30,15 @@ import { supportsTransmission } from './glCapabilities';
  * Highlights come from the punctual lights in ChaliceScene instead.
  */
 
-/** Faint cool tint so the glass is not invisible against the bright sky. */
-const GLASS_TINT = '#CFE8EF';
-
 export function useGlassMaterial(): THREE.Material {
   const gl = useThree((s) => s.gl);
+  /**
+   * Skin-driven tint/roughness/transmission. The default pack reproduces the
+   * pre-skin constants exactly (pinned by tests/skinDefsParity.test.ts), so a
+   * player who buys nothing sees zero change.
+   */
+  const glassKey = useSkinStore((s) => s.selection.glass);
+  const skin = glassSkin(glassKey);
 
   return useMemo(() => {
     const capable = supportsTransmission(gl);
@@ -40,11 +46,11 @@ export function useGlassMaterial(): THREE.Material {
     if (capable) {
       // PATH A — real refractive glass.
       const m = new THREE.MeshPhysicalMaterial({
-        color: GLASS_TINT,
-        transmission: 0.95,
+        color: skin.tint,
+        transmission: skin.transmission,
         thickness: 0.35,
         ior: 1.5,
-        roughness: 0.06,
+        roughness: skin.roughness,
         metalness: 0,
         clearcoat: 1,
         clearcoatRoughness: 0.04,
@@ -65,9 +71,12 @@ export function useGlassMaterial(): THREE.Material {
     // except at its edges, so the body is now much more transparent and the read
     // comes from a strong specular rim instead.
     const m = new THREE.MeshPhysicalMaterial({
-      color: GLASS_TINT,
+      color: skin.tint,
       transparent: true,
-      opacity: 0.13,
+      // Denser tints (lower transmission) get a proportionally more opaque
+      // fallback body, so smoked glass still reads as smoked without the
+      // transmission shader. clear_glass resolves to the original 0.13.
+      opacity: 0.13 + (0.95 - skin.transmission) * 0.9,
       roughness: 0.02,
       metalness: 0,
       clearcoat: 1,
@@ -88,5 +97,5 @@ export function useGlassMaterial(): THREE.Material {
     });
     m.name = 'glass-fallback';
     return m;
-  }, [gl]);
+  }, [gl, skin]);
 }

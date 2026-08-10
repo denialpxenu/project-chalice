@@ -33,8 +33,76 @@ const SAMPLE_PUBLISHER = ['3940256', '099942544'].join('');
 const TEST_ANDROID_APP_ID = `ca-app-pub-${SAMPLE_PUBLISHER}~${['3347', '5117', '13'].join('')}`;
 const TEST_IOS_APP_ID = `ca-app-pub-${SAMPLE_PUBLISHER}~${['1458', '0023', '02'].join('')}`;
 
+/**
+ * ============================================================================
+ * PER-VARIANT APPLICATION ID — why this exists
+ * ============================================================================
+ * Installing a sideloaded preview APK on a device that also gets the Play build
+ * fails with:
+ *
+ *   "You cannot install this app because another user has already installed an
+ *    incompatible version on this device"
+ *
+ * That is Android's INSTALL_FAILED_UPDATE_INCOMPATIBLE: same package name,
+ * DIFFERENT SIGNING KEY (our local EAS keystore vs Google's Play App Signing
+ * key). Android refuses, because allowing it would let any app take over
+ * another's data and permissions. The "another user" wording is misleading — it
+ * fires on a single-user device whenever the conflicting record is invisible
+ * (work profile, guest user, or an orphaned record left by a partial uninstall).
+ *
+ * Giving non-production builds their OWN package name means the two are
+ * different apps to Android, so they coexist and neither can block the other.
+ *
+ * ============================================================================
+ * THE PRODUCTION ID IS PERMANENT AND MUST NEVER BE SUFFIXED
+ * ============================================================================
+ * `com.onyxmoon.marblesgenerations` is already published. On Play an
+ * applicationId can NEVER be changed or reused — changing it orphans the
+ * listing, every install, every review and every Play App Signing key, and the
+ * old id can never be reclaimed. So the suffix is OPT-IN by explicit variant,
+ * and the default is bare.
+ *
+ * FAILS CLOSED, matching src/config/variant.ts: only the literal strings
+ * 'development' and 'preview' get a suffix. Unset, misspelled, or anything else
+ * resolves to the PRODUCTION id. The asymmetry is deliberate — guessing
+ * "preview" wrong publishes a build under a throwaway id that can never be
+ * corrected, whereas guessing "production" wrong merely reproduces today's
+ * install conflict on a test device.
+ *
+ * Note this changes the SIGNING IDENTITY too: EAS keys credentials by package
+ * name, so the first build after this generates a NEW preview keystore. That is
+ * expected and harmless (preview is never distributed through Play), but it
+ * means an already-installed preview build must be uninstalled once — the old
+ * package name is now a different app that nothing will ever update.
+ */
+const ID_SUFFIX = {
+  development: '.dev',
+  preview: '.preview',
+};
+
 module.exports = ({ config }) => {
   const isProduction = process.env.EXPO_PUBLIC_APP_VARIANT === 'production';
+
+  /**
+   * Read as a literal member expression for consistency with variant.ts. This
+   * file runs in Node at prebuild time (not through babel-preset-expo), so the
+   * `EXPO_PUBLIC_` prefix is not strictly required here — but the SAME variable
+   * drives the app bundle, where it very much is. Keep them identical.
+   */
+  const variant = process.env.EXPO_PUBLIC_APP_VARIANT;
+  const suffix = ID_SUFFIX[variant] ?? '';
+
+  const basePackage = config.android?.package;
+  const baseBundleId = config.ios?.bundleIdentifier;
+
+  /**
+   * Guard the invariant in code, not just in a test. A missing base id would
+   * silently produce a bare '.preview' package and a build that cannot install
+   * anywhere, so fail the prebuild loudly instead.
+   */
+  if (!basePackage) {
+    throw new Error('app.json is missing android.package');
+  }
 
   /**
    * Fail SAFE, not closed. A production build with no id configured falls back
@@ -51,8 +119,24 @@ module.exports = ({ config }) => {
 
   return {
     ...config,
+    /**
+     * Distinguish the LAUNCHER LABEL too. Two icons both reading "Marble
+     * Universe" is how a tester reports a bug against the wrong build — and the
+     * whole point of coexistence is having both installed at once, so this is a
+     * requirement rather than a nicety. Kept short: Android truncates launcher
+     * labels at roughly 12 characters.
+     */
+    name: suffix ? `MU ${variant === 'preview' ? 'Preview' : 'Dev'}` : config.name,
+    /**
+     * The deep-link scheme must be suffixed as well. Two installed apps
+     * claiming `marblesgen://` make Android show a disambiguation chooser, and
+     * it may hand the link to the WRONG build — which for an auth redirect
+     * means the callback silently lands in the other app.
+     */
+    scheme: suffix ? `${config.scheme}${suffix.replace('.', '')}` : config.scheme,
     android: {
       ...config.android,
+      package: `${basePackage}${suffix}`,
       permissions: [
         ...new Set([
           ...(config.android?.permissions ?? []),
@@ -69,6 +153,12 @@ module.exports = ({ config }) => {
           'com.google.android.gms.permission.AD_ID',
         ]),
       ],
+    },
+    ios: {
+      ...config.ios,
+      // Suffixed for the same reason, so a future TestFlight build cannot
+      // collide with the App Store one.
+      ...(baseBundleId ? { bundleIdentifier: `${baseBundleId}${suffix}` } : {}),
     },
     plugins: [
       ...(config.plugins ?? []),
@@ -111,6 +201,12 @@ module.exports = ({ config }) => {
        * `true` here is a misconfiguration, not a cosmetic detail.
        */
       adsUsingTestIds: androidAppId === TEST_ANDROID_APP_ID,
+      /**
+       * Surfaced so a build can state its own identity in the debug HUD. A
+       * tester reporting "it still fails to install" is answerable immediately
+       * if the running build can say which package it is.
+       */
+      applicationId: `${basePackage}${suffix}`,
     },
   };
 };

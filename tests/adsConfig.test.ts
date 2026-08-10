@@ -24,8 +24,10 @@ const CONFIG_PATH = path.join(__dirname, '..', 'app.config.js');
 const baseConfig = () => ({
   name: 'Marble Universe',
   slug: 'marbles-generations',
+  scheme: 'marblesgen',
   plugins: ['expo-router'],
   android: { package: 'com.onyxmoon.marblesgenerations' },
+  ios: { bundleIdentifier: 'com.onyxmoon.marblesgenerations' },
   extra: { eas: { projectId: 'x' } },
 });
 

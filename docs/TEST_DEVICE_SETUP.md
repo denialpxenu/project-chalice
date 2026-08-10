@@ -1,0 +1,228 @@
+# Adding an AdMob Test Device
+
+**Read this before tapping WATCH on any internal/closed-testing build.**
+
+## Why this exists (the important part)
+
+The internal testing build carries **real ad unit ids by design** — that is what
+it is for. `extra.adsUsingTestIds` is `false` there, so **every watch is a live,
+billable impression**.
+
+> **A developer repeatedly watching their own live rewarded ads is click fraud.**
+> AdMob detects the *pattern*, not the volume, so `MAX_ADS_PER_DAY = 5` does not
+> make it safe. A suspension takes the shipped app's entire monetisation with it.
+
+Registering the device makes Google serve **test ads through the real unit id**.
+Advertisers are not billed, no revenue is generated, and it is explicitly
+sanctioned by Google. The unit id, the SSV callback, the nonce ticket, the grant
+ledger and the daily cap all stay real, so this exercises the production
+plumbing rather than a parallel test setup.
+
+## Before you do any of this: do you actually need the ad path?
+
+Most "test the economy" work needs **zero impressions**. The token spend side —
+buy, wear, persistence, insufficient-funds refusal — is fully testable by
+crediting a test wallet **server-side with the service-role credential**. That is
+strictly safer and covers more, so it is the default. Only follow this runbook
+when the **ad flow itself** is what is under test.
+
+Note also that Marble Universe tokens are **earn-only**: there is no Play
+Billing, no IAP, no token packs. An in-game skin purchase is a **debit, not a
+charge** — it touches no payment processor. "Test the charges" has no object here.
+
+---
+
+## Steps
+
+### 1. Get the device id from logcat
+
+Install the build, launch it, and reach a screen that requests an ad (finish
+level 1, then tap WATCH once — a single impression is fine). AdMob prints the id
+on the first request:
+
+```bash
+# From WSL, driving the Windows SDK's adb:
+ADB=/mnt/c/Users/acolo/AppData/Local/Android/Sdk/platform-tools/adb.exe
+"$ADB" logcat -d | grep -i "setTestDeviceIds"
+```
+
+Expected line:
+
+```
+I/Ads: Use RequestConfiguration.Builder.setTestDeviceIds(
+         Arrays.asList("33BE2250B43518CCDA7DE426D04EE231"))
+       to get test ads on this device.
+```
+
+The id is an **MD5 of the advertising id**: 32 hex characters. It is not
+personally identifying and carries no authority — a leaked id only lets someone
+receive test ads on their own hardware. That is why it is safe in an
+`EXPO_PUBLIC_` variable.
+
+**It rotates.** Reinstalling the app or resetting the advertising id mints a new
+one, and a stale id fails silently as **live ads**.
+
+### 2. Set the EAS env var
+
+```bash
+cd ~/Projects/project-chalice
+
+# Preview / internal testing:
+eas env:create --environment preview \
+  --name EXPO_PUBLIC_ADMOB_TEST_DEVICE_IDS \
+  --value 33BE2250B43518CCDA7DE426D04EE231 \
+  --visibility plaintext
+
+# Multiple devices: comma-separated, no spaces required.
+#   --value 33BE...E231,A1B2...8F90
+
+eas env:list --environment preview | grep ADMOB
+```
+
+Do **not** put this in a local `.env`: EAS builds from the git archive and `.env`
+is gitignored, so a local value silently yields a build with no registration.
+
+`EXPO_PUBLIC_` is mandatory — Metro only inlines that prefix. A bare
+`ADMOB_TEST_DEVICE_IDS` resolves to `undefined` on device while working fine in
+Jest. (That mistake has already shipped twice in this repo.)
+
+### 3. Rebuild — this is NOT an OTA change
+
+Env vars are **inlined at bundle time**, so an OTA update does pick up a new
+value:
+
+```bash
+eas update --branch preview --message "register test device"
+```
+
+…but only if the value was set **before** the update was built. Setting the
+variable and pushing an OTA from a stale local bundle changes nothing. If in
+doubt, rebuild.
+
+Bump `OTA_TAG` in `app/index.tsx` for each push so the in-app credits show which
+bundle is loaded.
+
+### 4. Verify registration BEFORE watching anything
+
+Two independent checks. Do both — the whole failure mode of this feature is
+looking registered while serving live ads.
+
+**a. Config introspection (build-time):**
+
+```bash
+EXPO_PUBLIC_APP_VARIANT=production npx expo config --type introspect \
+  | grep -E "adsUsingTestIds|ADMOB_TEST_DEVICE"
+```
+
+**b. Logcat on the device (runtime), on the next ad request:**
+
+```bash
+"$ADB" logcat -c && "$ADB" logcat | grep -aE "TEST DEVICE MODE|This request is sent from a test device"
+```
+
+Two lines confirm it:
+
+- `[ads] TEST DEVICE MODE: 1 id(s) registered — ads will not bill` — our own
+  module, from `applyTestDeviceConfig()`.
+- `I/Ads: This request is sent from a test device.` — **Google's own
+  confirmation**, and the only one that actually matters.
+
+If the second line is absent, **stop**. The device is not registered and the
+next watch is a live impression.
+
+### 5. Watch for a malformed-id warning
+
+```
+[ads] ignoring malformed EXPO_PUBLIC_ADMOB_TEST_DEVICE_IDS entry "..." —
+expected 32 hex chars from the logcat "setTestDeviceIds" line.
+THIS DEVICE WILL RECEIVE LIVE ADS.
+```
+
+The SDK accepts a malformed id silently and simply never matches it, so this
+warning is the only signal a typo produces.
+
+---
+
+## What "working" looks like on an emulator
+
+An AVD has **no real ad inventory**, so a correct implementation *cannot* show a
+video there. That is not a bug. Grade it on logcat, not on pixels:
+
+```
+D UserMessagingPlatform: Action[write]: {"UMP_consentModeValues":...}
+I Ads     : JS: The jsLoaded GMSG has been sent
+I Ads     : This request is sent from a test device.
+W Ads     : Invoke Firebase method getInstance error.   <- benign, no Firebase SDK
+```
+
+That chain proves consent resolved, the SDK initialised, and a request reached
+Google — the entire client contract. The load then times out at
+`LOAD_TIMEOUT_MS` (30s) and the **correct UI is the offer sheet staying open**
+with the no-fill/timeout copy, because that is a retryable failure. A sheet that
+closes, or a crash, is the real defect.
+
+Grade these two claims separately:
+
+| Claim | Provable on an emulator? |
+|---|---|
+| "the ad plumbing works" | **Yes** — the logcat chain above |
+| "an ad pays tokens" | **No** — needs real fill and a row in `ad_reward_grants` |
+
+Only the second is revenue.
+
+## Confirm outcomes with SQL, never with the toast
+
+The success toast is a self-report from the layer most likely to be wrong. After
+any test, check the tables:
+
+```sql
+-- Did a grant actually land?
+SELECT user_id, transaction_id, amount, created_at
+  FROM public.ad_reward_grants
+ ORDER BY created_at DESC LIMIT 10;
+
+-- Did the wallet move?
+SELECT user_id, balance, updated_at FROM public.player_tokens
+ ORDER BY updated_at DESC LIMIT 10;
+```
+
+## Removing a device
+
+```bash
+eas env:delete --environment preview --name EXPO_PUBLIC_ADMOB_TEST_DEVICE_IDS
+```
+
+Then rebuild/re-push. Leaving a stale id configured is harmless for revenue (it
+just stops matching), but it means the HUD claims a registration the device does
+not have — which is exactly the confusion that leads to a live watch.
+
+---
+
+## Two mechanisms, both required
+
+This is the part that is easy to get wrong, because each half looks like the
+whole thing.
+
+| Mechanism | Set by | What it does | What it does NOT do |
+|---|---|---|---|
+| Ads SDK `RequestConfiguration.testDeviceIdentifiers` | `src/ads/testDevices.ts` → `applyTestDeviceConfig()` | Makes impressions **non-billable test ads** | Nothing about consent forms |
+| UMP `requestInfoUpdate({ testDeviceIdentifiers })` | `src/ads/adConsent.ts` → `ensureConsent({ testDeviceIds })` | Lets you simulate an **EEA consent form** from a non-EEA device | **Does not make ads non-billable** |
+
+Both are wired from the same env var. Registering only the UMP half is the trap:
+consent behaves as expected, so everything looks configured, and every ad is
+still live and billable.
+
+### Ordering is load-bearing
+
+`applyTestDeviceConfig()` runs **before** `initializeAds()` and before any ad
+request, inside `watchRewardedAd()`. `setRequestConfiguration` is read when the
+SDK *builds* a request, so calling it later is a **silent no-op** — the same
+failure class as attaching SSV options after `load()`. This ordering is asserted
+in `src/ads/rewardedFlow.test.ts`; do not reorder it.
+
+## Related
+
+- `docs/PRODUCT_DECISIONS.md` §4 — entitlements are server-side only
+- `docs/SSV_DEPLOYMENT.md` — the SSV callback and its 200-on-probe contract
+- `docs/REVENUE_OPS.md` — weekly economy reporting from the grant ledger
+- `supabase/migrations/0011_skin_price_tiers.sql` — the token price ladder

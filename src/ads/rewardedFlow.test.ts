@@ -36,6 +36,13 @@ const deps = (over: Partial<Parameters<typeof __setRewardedAdDepsForTests>[0]> =
    * called initializeAds(), which is what broke the WATCH tap at level 2.
    */
   initializeAds: async () => { calls.push('initializeAds'); return true; },
+  /**
+   * Test-device registration. Its POSITION is a CLICK-FRAUD control, not a
+   * convenience: `setRequestConfiguration` is read when the SDK builds a
+   * request, so registering after init/request is a silent no-op and a build
+   * carrying real ad unit ids serves a LIVE ad to the developer.
+   */
+  applyTestDeviceConfig: async () => { calls.push('applyTestDeviceConfig'); return []; },
   openTicket: async () => { calls.push('openTicket'); return { nonce: NONCE, remaining: 4, reason: 'ok' as const }; },
   showRewarded: async (o?: { ssvUserId?: string }) => {
     calls.push(`showRewarded(${o?.ssvUserId ?? 'NONE'})`);
@@ -60,6 +67,7 @@ describe('watchRewardedAd ordering', () => {
     // rather than an assumption that SSV has already landed.
     expect(calls).toEqual([
       'isAdsAvailable',
+      'applyTestDeviceConfig',
       'initializeAds',
       'openTicket',
       'refreshBalance',
@@ -81,6 +89,45 @@ describe('watchRewardedAd ordering', () => {
     expect(calls.indexOf('initializeAds')).toBeLessThan(
       calls.indexOf('openTicket'),
     );
+
+    /**
+     * Test devices registered strictly BEFORE the SDK is initialised and before
+     * any request is built. Getting this backwards costs nothing visible in a
+     * demo — the ad plays either way — but on an internal build with real unit
+     * ids the impression is live and billable, which is the pattern AdMob
+     * suspends accounts for.
+     */
+    expect(calls.indexOf('applyTestDeviceConfig')).toBeLessThan(
+      calls.indexOf('initializeAds'),
+    );
+    expect(calls.indexOf('applyTestDeviceConfig')).toBeLessThan(
+      calls.findIndex((c) => c.startsWith('showRewarded')),
+    );
+  });
+
+  it('still runs the flow when test-device registration throws', async () => {
+    /**
+     * Fail SOFT here, deliberately: a failed registration must not block a real
+     * player's reward. The mitigation for the fraud risk is the loud warning in
+     * testDevices.ts, not a dead watch button for everyone in production.
+     */
+    const calls: Calls = [];
+    __setRewardedAdDepsForTests(
+      deps(
+        {
+          applyTestDeviceConfig: async () => {
+            calls.push('applyTestDeviceConfig');
+            throw new Error('setRequestConfiguration unavailable');
+          },
+        },
+        calls,
+      ),
+    );
+    const r = await watchRewardedAd();
+
+    expect(r.ok).toBe(true);
+    expect(calls).toContain('initializeAds');
+    expect(calls.some((c) => c.startsWith('showRewarded'))).toBe(true);
   });
 
   it('does not show an ad when the server refuses a ticket', async () => {

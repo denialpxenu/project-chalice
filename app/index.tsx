@@ -25,6 +25,7 @@ import {
 import { ADS_ENABLED } from '../src/ads/adsEnabled';
 import { useT } from '../src/i18n';
 import { ensureConsent } from '../src/ads/adConsent';
+import { testDeviceIds } from '../src/ads/testDevices';
 import { watchRewardedAd } from '../src/ads/rewardedFlow';
 import { adOfferNotice, shouldKeepOfferOpen } from '../src/ads/adOfferCopy';
 import { utcDayKey, MAX_ADS_PER_DAY } from '../src/ads/adPolicy';
@@ -373,7 +374,19 @@ export default function GameScreen() {
      */
     let personalized = adConsented;
     if (!adConsented) {
-      const consent = await ensureConsent();
+      /**
+       * Pass the AdMob test device ids into UMP as well as into the ads SDK.
+       *
+       * They are two SEPARATE mechanisms and both are needed: UMP's copy only
+       * simulates consent-form geography, while the ads SDK's
+       * RequestConfiguration (applied inside watchRewardedAd) is what makes the
+       * impression non-billable. Registering only one leaves the developer
+       * watching LIVE ads on the internal build, which is click fraud.
+       *
+       * `testDeviceIds()` is a pure read of an inlined build-time env var —
+       * nothing native, so it cannot race the GL surface.
+       */
+      const consent = await ensureConsent({ testDeviceIds: testDeviceIds() });
       setAdConsented(consent.canRequestAds);
       personalized = consent.canRequestAds;
 

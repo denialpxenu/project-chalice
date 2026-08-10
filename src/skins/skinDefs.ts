@@ -91,6 +91,18 @@ export const SKIN_DEFS: SkinDefs = {
       metalness: 0.4,
       roughness: 0.3,
     },
+    /**
+     * ENTRY TIER (50 tokens = one maxed day of ads; see migration 0011).
+     * Deliberately a legible, low-saturation restyle rather than a weaker
+     * version of a premium pack — the day-one purchase has to feel like a
+     * choice, not a downgrade, or it teaches the player that cheap tiers are
+     * not worth buying and the ladder loses its bottom rung.
+     */
+    frosted_pearl: {
+      palette: ['#F8FAFC', '#E2E8F0', '#CBD5E1', '#F1F5F9', '#DCE3EA'],
+      metalness: 0.3,
+      roughness: 0.45,
+    },
     cobalt_swirl: {
       palette: ['#1D4ED8', '#3B82F6', '#60A5FA', '#93C5FD', '#312E81'],
       metalness: 0.45,
@@ -110,15 +122,21 @@ export const SKIN_DEFS: SkinDefs = {
   glass: {
     /** Matches GLASS_TINT in GlassMaterial.tsx at ship time. */
     clear_glass: { tint: '#CFE8EF', roughness: 0.06, transmission: 0.95 },
+    /** Entry tier. */
+    sea_glass: { tint: '#9FC8B4', roughness: 0.1, transmission: 0.9 },
     smoked_quartz: { tint: '#8A7F72', roughness: 0.12, transmission: 0.82 },
   },
   pedestal: {
     stone_plinth: { baseColor: '#FFFFFF', roughness: 0.25, clearcoat: 0.45 },
+    /** Entry tier. */
+    sandstone_plinth: { baseColor: '#D9C3A0', roughness: 0.38, clearcoat: 0.2 },
     obsidian_plinth: { baseColor: '#2A2A31', roughness: 0.14, clearcoat: 0.8 },
   },
   desert: {
     /** Matches SAND_COLOR / SAND_FAR_COLOR in desertPalette.ts at ship time. */
     dune_dusk: { sandColor: '#E3C08D', sandFarColor: '#D8B78A' },
+    /** Entry tier. */
+    red_mesa: { sandColor: '#C97B54', sandFarColor: '#A85F42' },
     salt_flats: { sandColor: '#EDEAE0', sandFarColor: '#DDD8CC' },
   },
 };

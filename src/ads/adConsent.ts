@@ -153,22 +153,60 @@ export const ensureConsent = async (opts?: {
     const { AdsConsent } = m;
 
     /**
+     * DEBUG SETTINGS MUST BE PUSHED BEFORE gatherConsent().
+     *
+     * ======================================================================
+     * WHY: `testDeviceIds` USED TO BE SILENTLY IGNORED
+     * ======================================================================
+     * The options below were only ever passed to the LEGACY
+     * `requestInfoUpdate` fallback, which modern SDKs never reach because
+     * `gatherConsent` exists. So a caller passing `testDeviceIds` got a
+     * perfectly quiet no-op: no error, no warning, and — on a build with real
+     * ad unit ids — a LIVE ad. The option looked configured and did nothing,
+     * which is worse than not offering it.
+     *
+     * `gatherConsent()` takes no arguments, so the settings have to be applied
+     * out-of-band FIRST. Ordering is load-bearing in both branches.
+     *
+     * Note the SEPARATE concerns: UMP debug device ids only affect which
+     * CONSENT FORM geography is simulated. They do NOT make ads non-billable —
+     * that is the ads SDK's own RequestConfiguration, handled by
+     * src/ads/testDevices.ts. Both are needed; neither substitutes for the
+     * other, and conflating them is how a developer ends up watching live ads
+     * while believing they are registered.
+     */
+    const debugOpts =
+      opts?.debugGeography || (opts?.testDeviceIds?.length ?? 0) > 0
+        ? {
+            ...(opts?.debugGeography ? { debugGeography: opts.debugGeography } : {}),
+            testDeviceIdentifiers: opts?.testDeviceIds ?? [],
+          }
+        : undefined;
+
+    /**
      * Prefer gatherConsent(): it does requestInfoUpdate + shows the form if one
      * is required, in one call, and handles the "form available but not needed"
      * case correctly. Older SDKs lack it, hence the manual two-step fallback.
      */
     if (typeof AdsConsent.gatherConsent === 'function') {
+      if (debugOpts) {
+        /**
+         * requestInfoUpdate is how the debug settings are registered on the
+         * modern path too — gatherConsent() then reads them. Wrapped
+         * separately so a failure here cannot lose the consent result: a
+         * missing debug geography is a development inconvenience, whereas
+         * falling through to CONSENT_DENIED would switch ads off entirely.
+         */
+        try {
+          await AdsConsent.requestInfoUpdate(debugOpts);
+        } catch (e) {
+          console.warn('[ads] debug consent settings not applied:', e);
+        }
+      }
       return interpret(await AdsConsent.gatherConsent());
     }
 
-    const info = await AdsConsent.requestInfoUpdate(
-      opts?.debugGeography
-        ? {
-            debugGeography: opts.debugGeography,
-            testDeviceIdentifiers: opts.testDeviceIds ?? [],
-          }
-        : undefined,
-    );
+    const info = await AdsConsent.requestInfoUpdate(debugOpts);
 
     if (info?.isConsentFormAvailable && typeof AdsConsent.showForm === 'function') {
       try {

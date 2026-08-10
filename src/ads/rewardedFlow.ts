@@ -31,6 +31,7 @@
 
 import { isAdsAvailable, showRewarded, initializeAds } from './rewardedAd';
 import { ssvUserIdFor } from './ssvIdentity';
+import { applyTestDeviceConfig } from './testDevices';
 
 /**
  * `vesselClient` is loaded LAZILY, inside the flow, not at module scope.
@@ -111,6 +112,14 @@ type Deps = {
    * native module — the ordering IS the contract (see the header).
    */
   initializeAds: () => Promise<boolean>;
+  /**
+   * Register AdMob test devices. MUST resolve BEFORE initializeAds() and before
+   * any ad request — `setRequestConfiguration` is read when a request is built,
+   * so a late call is a silent no-op and a real-unit build serves a LIVE ad to
+   * the developer. Injected so the ordering is assertable in tests, because the
+   * ordering IS the protection against click fraud.
+   */
+  applyTestDeviceConfig: () => Promise<string[]>;
   openTicket: () => Promise<TicketResult>;
   showRewarded: (opts?: {
     ssvUserId?: string;
@@ -128,6 +137,7 @@ type Deps = {
 const realDeps: Deps = {
   isAdsAvailable,
   initializeAds,
+  applyTestDeviceConfig,
   /**
    * Wrapped rather than referenced directly, so the require() happens at CALL
    * time. Referencing `openAdRewardTicket` here would re-introduce the
@@ -154,6 +164,18 @@ export const watchRewardedAd = async (opts?: {
     // single-use ticket when we cannot show an ad wastes the player's daily
     // allowance for nothing.
     if (!deps.isAdsAvailable()) return { ok: false, reason: 'unavailable' };
+
+    /**
+     * TEST DEVICES FIRST, BEFORE INIT AND BEFORE ANY REQUEST.
+     *
+     * On an internal-testing build the ad unit ids are REAL, so an unregistered
+     * device watching repeatedly is click fraud. Registration must therefore
+     * happen before the SDK builds a request, not merely before the ad is shown.
+     *
+     * Never throws and never blocks the flow: a build with no configured ids
+     * resolves an empty array immediately, which is the normal production case.
+     */
+    await deps.applyTestDeviceConfig().catch(() => []);
 
     /**
      * INITIALISE THE SDK BEFORE REQUESTING ANYTHING.

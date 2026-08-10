@@ -240,6 +240,88 @@ describe('legacy two-step path', () => {
     });
   });
 
+  it('applies debug settings on the MODERN gatherConsent path too', async () => {
+    /**
+     * REGRESSION GUARD.
+     *
+     * `testDeviceIds` used to be passed only to the legacy `requestInfoUpdate`
+     * fallback, which a modern SDK never reaches because `gatherConsent` exists.
+     * A caller registering a test device therefore got a completely silent
+     * no-op — no error, no warning — and on an internal build carrying real ad
+     * unit ids that means LIVE, BILLABLE ads served to the developer, which is
+     * the pattern AdMob suspends accounts for.
+     *
+     * gatherConsent() takes no arguments, so the settings must be pushed via
+     * requestInfoUpdate FIRST, and gatherConsent must still be what produces
+     * the result.
+     */
+    const order: string[] = [];
+    let opts: Record<string, unknown> | undefined;
+    const mod = installFakeConsent({
+      requestInfoUpdate: async (o?: Record<string, unknown>) => {
+        order.push('requestInfoUpdate');
+        opts = o;
+        return {};
+      },
+      gatherConsent: async () => {
+        order.push('gatherConsent');
+        return { canRequestAds: true, status: 'OBTAINED' };
+      },
+    });
+
+    const s = await mod.ensureConsent({
+      debugGeography: 'EEA',
+      testDeviceIds: ['33BE2250B43518CCDA7DE426D04EE231'],
+    });
+
+    expect(opts).toMatchObject({
+      debugGeography: 'EEA',
+      testDeviceIdentifiers: ['33BE2250B43518CCDA7DE426D04EE231'],
+    });
+    // Settings BEFORE the gather, or the gather reads the old configuration.
+    expect(order).toEqual(['requestInfoUpdate', 'gatherConsent']);
+    expect(s.canRequestAds).toBe(true);
+  });
+
+  it('applies test device ids even with no debugGeography', async () => {
+    // Registering a test device is orthogonal to simulating an EEA form. Gating
+    // the whole options object on debugGeography (the old behaviour) meant a
+    // US-based tester could not register their device at all.
+    let opts: Record<string, unknown> | undefined;
+    const mod = installFakeConsent({
+      requestInfoUpdate: async (o?: Record<string, unknown>) => {
+        opts = o;
+        return {};
+      },
+      gatherConsent: async () => ({ canRequestAds: true, status: 'OBTAINED' }),
+    });
+
+    await mod.ensureConsent({ testDeviceIds: ['33BE2250B43518CCDA7DE426D04EE231'] });
+
+    expect(opts).toMatchObject({
+      testDeviceIdentifiers: ['33BE2250B43518CCDA7DE426D04EE231'],
+    });
+    expect(opts).not.toHaveProperty('debugGeography');
+  });
+
+  it('keeps the consent result when applying debug settings fails', async () => {
+    // A failed debug push is a development inconvenience; losing the consent
+    // result would switch ads off entirely, which is far worse.
+    const mod = installFakeConsent({
+      requestInfoUpdate: async () => {
+        throw new Error('debug settings rejected');
+      },
+      gatherConsent: async () => ({ canRequestAds: true, status: 'OBTAINED' }),
+    });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const s = await mod.ensureConsent({ debugGeography: 'EEA' });
+
+    expect(s.canRequestAds).toBe(true);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
   it('sends no debug options by default', async () => {
     // A production build must never request a debug geography: a real EEA user
     // would be shown a debug-geography form.

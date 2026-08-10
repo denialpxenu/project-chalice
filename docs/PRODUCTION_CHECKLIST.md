@@ -14,10 +14,11 @@ not copied forward from an earlier revision of this file.
 
 | Thing | State | How it was checked |
 |---|---|---|
-| Test suite | 74 suites / **805 tests** green | `npm test` |
+| Test suite | 74 suites / **807 tests** green | `npm test` (2026-08-09) |
 | Play app record + API access | exists, service account can open an edit | `scripts/verify_play_credential.js` |
-| AAB on internal track | **versionCode 2 uploaded + committed 2026-08-08** (build `a31024ff`, sha256 `21627abd…`) | `scripts/upload_play_internal.js` output |
-| Store listing copy | title only; short + full descriptions **empty** | androidpublisher `listings/en-US` |
+| AAB on internal track | **versionCode 2, release `0.1.0` status `completed` on internal** — plus one leftover `draft` release on the same track | `scripts/play_state.js` (2026-08-09) |
+| Store listing copy | title only; short + full descriptions still **0 chars**. Copy is written in `docs/STORE_LISTING.md` and *stages* cleanly via `scripts/push_play_listing.js`, but **`edits:commit` returns 403 PERMISSION_DENIED** — the service account has release permission, not *store presence*. Either grant "Edit store listing, pricing & distribution" in Play Console → Users and permissions, or paste by hand. | androidpublisher `listings/en-US` + `edits:commit` (2026-08-09) |
+| Store graphics | icon 512² / feature 1024×500 / 3 screenshots present in `store-assets/`, vision-checked: current `Marble Universe` wordmark, opaque, no clipping | `ls store-assets/` + visual inspection (2026-08-09) |
 | Privacy policy | 200 | `curl https://www.onyxmoon.fun/privacy` |
 | SSV endpoint | 200 + healthy body | `curl .../functions/v1/admob-ssv` |
 | Production AdMob ids | **SET 2026-08-08** — app id `…~2659599728`, rewarded unit `…/3088225545` | `eas env:list --environment production` |
@@ -48,6 +49,16 @@ inventory needs an AdMob app + rewarded unit that do not exist yet. Do not
 
 Ordering matters — each step needs an artifact from the one before. Steps marked
 **[owner]** cannot be automated from a shell; everything else can.
+
+### Superseded steps (done — kept for the audit trail)
+
+Steps 1-4, 7 and 8 below are **complete** as of 2026-08-09: the AdMob app and
+rewarded unit exist, the production ids are in the `production` EAS environment
+(`eas env:list production`), `adsUsingTestIds` renders `false`, the production
+AAB was built, and **release #1 (`0.1.0`, versionCode 2) is `completed` on the
+internal track** — verified by `scripts/play_state.js`, not inherited. What
+actually remains is: **store listing copy pushed into Play**, the **[owner] Play
+Console content gates**, and the **paid-ad confirmation on hardware**.
 
 1. **[owner] Create the AdMob app + rewarded ad unit.**
    AdMob → Apps → Add app → Android → app name **`Marble Universe`**, package

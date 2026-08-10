@@ -13,6 +13,7 @@ import {
   GUESS_REFUSAL_DISMISS_MS,
 } from '../game/guessFlow';
 import { MAX_REWARD } from '../game/guessing';
+import { useT } from '../i18n';
 
 /**
  * Pre-level guess picker.
@@ -65,6 +66,7 @@ export function GuessPicker({
   onClose,
   onGuessed,
 }: GuessPickerProps) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -146,7 +148,7 @@ export function GuessPicker({
   return (
     <View style={styles.backdrop} testID="guess-picker">
       <View style={styles.sheet}>
-        <Text style={styles.eyebrow}>LEVEL {options.level}</Text>
+        <Text style={styles.eyebrow}>{t('hud.level', { level: options.level })}</Text>
         <Text style={styles.title}>How many marbles will it take?</Text>
         <Text style={styles.sub}>
           Guess the range. Closest guess earns up to {MAX_REWARD} tokens — the
@@ -186,7 +188,7 @@ export function GuessPicker({
           onPress={onClose}
           disabled={busy}
           testID="guess-skip"
-          accessibilityLabel="Skip guessing and start the level"
+          accessibilityLabel={t('guess.skipA11y')}
         >
           <Text style={styles.skipText}>SKIP · JUST PLAY</Text>
         </TouchableOpacity>

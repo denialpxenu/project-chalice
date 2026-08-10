@@ -86,8 +86,15 @@ Console content gates**, and the **paid-ad confirmation on hardware**.
    ```
    `true` here means the build serves unpaid test ads.
 
-5. **Write the store listing copy.** Short (80 char) + full (4000 char)
-   descriptions are both **empty** in Play right now. Title is already correct.
+5. **Push the store listing copy.** Short + full descriptions are still **empty**
+   in Play. The copy is written for **all ten locales** (`docs/STORE_LISTING.md`
+   for en-US, `docs/store-listings/<locale>.md` for the rest) and
+   `node scripts/push_play_listings.js` stages all ten against the live API
+   cleanly in one edit. **`:commit` returns 403 PERMISSION_DENIED** — the service
+   account is a Release manager, and listing text is *store presence*, a different
+   permission. [owner] grant **"Edit store listing, pricing & distribution"** in
+   Play Console → Users and permissions, then re-run with `--commit`. Full detail
+   and the localization architecture: `docs/LOCALIZATION.md`.
 
 6. **[owner] Play Console content gates**: Data Safety (declare Advertising ID —
    `AD_ID` is in the manifest and an undeclared permission fails review), ads

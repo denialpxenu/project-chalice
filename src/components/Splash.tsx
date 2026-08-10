@@ -12,6 +12,7 @@ import {
 import { createAndJoinWorld, joinWorldByCode } from '../game/worldActions';
 import { fetchPublicWorlds, type PublicWorld } from '../net/vesselClient';
 import { formatShareCode } from '../net/shareCode';
+import { useT, tPlural } from '../i18n';
 
 /**
  * Splash screen — structure and style names stay 1:1 with Project Marbles'
@@ -58,6 +59,7 @@ export type SplashProps = {
 type Mode = 'home' | 'create' | 'join';
 
 export function Splash({ onStart, onEnterWorld }: SplashProps) {
+  const t = useT();
   const [mode, setMode] = useState<Mode>('home');
   /**
    * Separate busy flags per action.
@@ -113,7 +115,7 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
     } catch (e) {
       console.warn('[splash] create threw:', e);
       setBusy(false);
-      setError('Something went wrong creating the vessel.');
+      setError(t('vessel.err.create'));
       return;
     }
     setBusy(false);
@@ -123,14 +125,14 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
       // problem is that this build cannot generate secure randomness.
       setError(
         res.reason === 'no_secure_random'
-          ? 'Cannot create a vessel securely on this device.'
+          ? t('vessel.err.insecureDevice')
           : res.reason === 'code_generation'
-            ? 'Could not generate a code. Try again.'
+            ? t('vessel.err.codeGen')
             : res.reason === 'offline'
-              ? 'No connection. Try again when online.'
+              ? t('vessel.err.offline')
               : res.reason === 'code_taken'
-                ? 'Could not reserve a code. Try again.'
-                : 'Something went wrong creating the vessel.',
+                ? t('vessel.err.codeReserve')
+                : t('vessel.err.create'),
       );
       return;
     }
@@ -142,7 +144,7 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
      */
     setCreatedCode(res.shareCode);
     setOwnershipWarning(!res.ownershipDurable);
-  }, [vesselName, isPublic]);
+  }, [vesselName, isPublic, t]);
 
   const doJoinCode = useCallback(async () => {
     setBusy(true);
@@ -154,24 +156,24 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
     } catch (e) {
       console.warn('[splash] join threw:', e);
       setBusy(false);
-      setError('Could not join that vessel.');
+      setError(t('vessel.err.join'));
       return;
     }
     setBusy(false);
     if (!res.ok) {
       setError(
         res.reason === 'invalid_code'
-          ? 'That is not a valid vessel code.'
+          ? t('vessel.err.codeInvalid')
           : res.reason === 'not_found'
-            ? 'No vessel found with that code.'
+            ? t('vessel.err.codeNotFound')
             : res.reason === 'offline'
-              ? 'No connection. Try again when online.'
-              : 'Could not join that vessel.',
+              ? t('vessel.err.offline')
+              : t('vessel.err.join'),
       );
       return;
     }
     enter(res.worldId);
-  }, [codeInput, enter]);
+  }, [codeInput, enter, t]);
 
   const loadPublic = useCallback(async () => {
     // listBusy, NOT busy: this runs in the background when join mode opens and
@@ -210,7 +212,7 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
           {formatShareCode(createdCode)}
         </Text>
         <Text style={styles.codeHint}>
-          {isPublic ? 'Listed publicly' : 'Private — code only'}
+          {isPublic ? t('vessel.listedPublicly') : t('vessel.privateCodeOnly')}
         </Text>
         {ownershipWarning && (
           <Text style={styles.warning} testID="ownership-warning">
@@ -239,7 +241,7 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
 
         <TextInput
           style={styles.input}
-          placeholder="Name (optional)"
+          placeholder={t('vessel.nameLabel')}
           placeholderTextColor="rgba(27,94,150,0.5)"
           value={vesselName}
           onChangeText={setVesselName}
@@ -250,12 +252,12 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
         <View style={styles.switchRow}>
           <View style={{ flex: 1 }}>
             <Text style={styles.switchLabel}>
-              {isPublic ? 'Public' : 'Private'}
+              {isPublic ? t('vessel.public') : t('vessel.private')}
             </Text>
             <Text style={styles.switchHint}>
               {isPublic
-                ? 'Anyone can find and join this vessel.'
-                : 'Only people with the code can join.'}
+                ? t('vessel.publicHint')
+                : t('vessel.privateHint')}
             </Text>
           </View>
           <Switch
@@ -276,7 +278,7 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
           {busy ? (
             <ActivityIndicator color="#FFF" />
           ) : (
-            <Text style={styles.startButtonText}>CREATE VESSEL</Text>
+            <Text style={styles.startButtonText}>{t('action.create')}</Text>
           )}
         </TouchableOpacity>
 
@@ -296,7 +298,7 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
 
         <TextInput
           style={styles.input}
-          placeholder="XXXX-XXXX"
+          placeholder={t('vessel.codePlaceholder')}
           placeholderTextColor="rgba(27,94,150,0.5)"
           value={codeInput}
           onChangeText={setCodeInput}
@@ -317,7 +319,7 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
           {busy ? (
             <ActivityIndicator color="#FFF" />
           ) : (
-            <Text style={styles.startButtonText}>JOIN</Text>
+            <Text style={styles.startButtonText}>{t('action.join')}</Text>
           )}
         </TouchableOpacity>
 
@@ -342,7 +344,7 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
                   {w.displayName || formatShareCode(w.shareCode)}
                 </Text>
                 <Text style={styles.listMeta}>
-                  Level {w.level} · {w.marbleCount} marbles
+                  Level {w.level} · {tPlural('plural.marbles', w.marbleCount)}
                 </Text>
               </View>
               <Text style={styles.listCode}>{formatShareCode(w.shareCode)}</Text>
@@ -363,11 +365,11 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
       {/* Horizon band — sand rising from the bottom of the sky */}
       <View style={styles.horizon} pointerEvents="none" />
 
-      <Text style={styles.splashTitle}>Marble Universe</Text>
-      <Text style={styles.splashSub}>Together We Fill The Glass.</Text>
+      <Text style={styles.splashTitle}>{t('brand.name')}</Text>
+      <Text style={styles.splashSub}>{t('brand.tagline')}</Text>
 
       <TouchableOpacity style={styles.startButton} testID="start-button" onPress={onStart}>
-        <Text style={styles.startButtonText}>BEGIN</Text>
+        <Text style={styles.startButtonText}>{t('action.begin')}</Text>
       </TouchableOpacity>
 
       <View style={styles.secondaryRow}>
@@ -379,7 +381,7 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
             setMode('create');
           }}
         >
-          <Text style={styles.secondaryButtonText}>NEW VESSEL</Text>
+          <Text style={styles.secondaryButtonText}>{t('action.create')}</Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.secondaryButton}
@@ -389,7 +391,7 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
             setMode('join');
           }}
         >
-          <Text style={styles.secondaryButtonText}>JOIN</Text>
+          <Text style={styles.secondaryButtonText}>{t('action.join')}</Text>
         </TouchableOpacity>
       </View>
     </View>

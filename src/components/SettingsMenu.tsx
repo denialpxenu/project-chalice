@@ -8,6 +8,7 @@ import {
   Modal,
   Linking,
   Pressable,
+  ScrollView,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -16,6 +17,8 @@ import {
 } from '../state/settingsStore';
 import { useGameStore } from '../state/store';
 import { getQualityProfile } from '../render/quality';
+import { useT, useI18nStore, LOCALE_LABELS } from '../i18n';
+import { SUPPORTED_LOCALES, type Locale } from '../i18n/locales';
 
 /**
  * Settings sheet.
@@ -37,11 +40,20 @@ export type SettingsMenuProps = {
 
 export function SettingsMenu({ visible, onClose }: SettingsMenuProps) {
   const insets = useSafeAreaInsets();
+  const t = useT();
   const quality = useSettingsStore((s) => s.quality);
   const soundEnabled = useSettingsStore((s) => s.soundEnabled);
   const setQuality = useSettingsStore((s) => s.setQuality);
   const toggleSound = useSettingsStore((s) => s.toggleSound);
   const applyBodyCap = useGameStore((s) => s.applyBodyCap);
+  /**
+   * The picker marks the player's EXPLICIT choice, not the resolved locale.
+   * Marking `locale` instead would tick "English" while "System default" is
+   * what is actually selected, so the player could never see that they are
+   * following the device.
+   */
+  const override = useI18nStore((s) => s.override);
+  const setOverride = useI18nStore((s) => s.setOverride);
 
   const reducedGraphics = quality === 'low';
 
@@ -85,16 +97,16 @@ export function SettingsMenu({ visible, onClose }: SettingsMenuProps) {
       <Pressable
         style={styles.scrim}
         onPress={onClose}
-        accessibilityLabel="Close settings"
+        accessibilityLabel={t('settings.closeA11y')}
       />
 
       <View style={[styles.sheet, { paddingBottom: insets.bottom + 20 }]}>
         <View style={styles.header}>
-          <Text style={styles.headerTitle}>SETTINGS</Text>
+          <Text style={styles.headerTitle}>{t('settings.title')}</Text>
           <TouchableOpacity
             onPress={onClose}
             style={styles.closeBtn}
-            accessibilityLabel="Close settings"
+            accessibilityLabel={t('settings.closeA11y')}
           >
             <Text style={styles.closeBtnText}>✕</Text>
           </TouchableOpacity>
@@ -103,7 +115,7 @@ export function SettingsMenu({ visible, onClose }: SettingsMenuProps) {
         {/* Graphics */}
         <View style={styles.row}>
           <View style={styles.rowLabelWrap}>
-            <Text style={styles.rowLabel}>Reduce graphics</Text>
+            <Text style={styles.rowLabel}>{t('settings.reduceGraphics')}</Text>
             <Text style={styles.rowHint}>
               Turns off shadows and lowers detail. Use this when the frame rate
               drops at high marble counts.
@@ -114,14 +126,14 @@ export function SettingsMenu({ visible, onClose }: SettingsMenuProps) {
             onValueChange={onToggleGraphics}
             trackColor={{ false: '#334155', true: '#0E7490' }}
             thumbColor={reducedGraphics ? '#22D3EE' : '#94A3B8'}
-            accessibilityLabel="Reduce graphics"
+            accessibilityLabel={t('settings.reduceGraphics')}
           />
         </View>
 
         {/* Sound */}
         <View style={styles.row}>
           <View style={styles.rowLabelWrap}>
-            <Text style={styles.rowLabel}>Sound</Text>
+            <Text style={styles.rowLabel}>{t('settings.sound')}</Text>
             <Text style={styles.rowHint}>Marble drop and level effects.</Text>
           </View>
           <Switch
@@ -129,9 +141,76 @@ export function SettingsMenu({ visible, onClose }: SettingsMenuProps) {
             onValueChange={() => toggleSound()}
             trackColor={{ false: '#334155', true: '#0E7490' }}
             thumbColor={soundEnabled ? '#22D3EE' : '#94A3B8'}
-            accessibilityLabel="Sound"
+            accessibilityLabel={t('settings.sound')}
           />
         </View>
+
+        <View style={styles.divider} />
+
+        {/*
+          Language.
+
+          Every entry is named in its OWN language (LOCALE_LABELS) and is NEVER
+          translated: a player looking for their language recognises "Русский",
+          not the current UI's word for "Russian". Only the row label and the
+          system-default entry go through `t`.
+
+          The list is a bounded ScrollView. Ten rows plus the system entry are
+          taller than the space left under the switches on a short phone, and an
+          unbounded list would push the privacy link and the footer off-screen.
+        */}
+        <View style={styles.langHeaderRow}>
+          <Text style={styles.rowLabel}>{t('settings.language')}</Text>
+        </View>
+        <ScrollView
+          style={styles.langList}
+          contentContainerStyle={styles.langListContent}
+          /* Nested inside a sheet, so the list must own its own scroll. */
+          nestedScrollEnabled
+          testID="settings-language-list"
+        >
+          {/* System default first: it is the default state, and a player who
+              picked a language by mistake needs the way back to be the first
+              thing they find. */}
+          <TouchableOpacity
+            style={[styles.langRow, override === null && styles.langRowActive]}
+            onPress={() => setOverride(null)}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: override === null }}
+            accessibilityLabel={t('settings.languageSystem')}
+            testID="settings-language-system"
+          >
+            <Text
+              style={[
+                styles.langText,
+                override === null && styles.langTextActive,
+              ]}
+            >
+              {t('settings.languageSystem')}
+            </Text>
+            {override === null && <Text style={styles.langCheck}>✓</Text>}
+          </TouchableOpacity>
+
+          {SUPPORTED_LOCALES.map((l: Locale) => {
+            const active = override === l;
+            return (
+              <TouchableOpacity
+                key={l}
+                style={[styles.langRow, active && styles.langRowActive]}
+                onPress={() => setOverride(l)}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={LOCALE_LABELS[l]}
+                testID={`settings-language-${l}`}
+              >
+                <Text style={[styles.langText, active && styles.langTextActive]}>
+                  {LOCALE_LABELS[l]}
+                </Text>
+                {active && <Text style={styles.langCheck}>✓</Text>}
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
 
         <View style={styles.divider} />
 
@@ -140,9 +219,9 @@ export function SettingsMenu({ visible, onClose }: SettingsMenuProps) {
           style={styles.linkRow}
           onPress={openPrivacy}
           accessibilityRole="link"
-          accessibilityLabel="Privacy policy"
+          accessibilityLabel={t('settings.privacy')}
         >
-          <Text style={styles.linkText}>Privacy policy</Text>
+          <Text style={styles.linkText}>{t('settings.privacy')}</Text>
           <Text style={styles.linkChevron}>↗</Text>
         </TouchableOpacity>
 
@@ -218,6 +297,32 @@ const styles = StyleSheet.create({
   },
   linkText: { color: '#22D3EE', fontSize: 14, fontWeight: '700' },
   linkChevron: { color: '#22D3EE', fontSize: 14, fontWeight: '700' },
+  langHeaderRow: { paddingTop: 4, paddingBottom: 6 },
+  /**
+   * Hard cap, not a flex share. The sheet has no fixed height, so a flexible
+   * list would simply grow to eleven rows and shove the privacy link off the
+   * bottom of a short screen.
+   */
+  langList: { maxHeight: 176 },
+  langListContent: { paddingBottom: 2 },
+  langRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    marginBottom: 4,
+    backgroundColor: 'rgba(148,163,184,0.08)',
+  },
+  langRowActive: {
+    backgroundColor: 'rgba(34,211,238,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(34,211,238,0.55)',
+  },
+  langText: { color: '#E2E8F0', fontSize: 14, fontWeight: '600' },
+  langTextActive: { color: '#22D3EE', fontWeight: '800' },
+  langCheck: { color: '#22D3EE', fontSize: 14, fontWeight: '900' },
   footer: {
     color: '#334155',
     fontSize: 10,

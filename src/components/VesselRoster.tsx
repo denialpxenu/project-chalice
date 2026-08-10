@@ -18,6 +18,7 @@ import {
 import { loadOwnerToken } from '../net/worldMembership';
 import { formatShareCode } from '../net/shareCode';
 import { SkinShop } from './SkinShop';
+import { useT, tPlural } from '../i18n';
 
 /**
  * Vessel roster — opened by tapping the level pill.
@@ -50,6 +51,7 @@ export type VesselRosterProps = {
 };
 
 export function VesselRoster({ visible, onClose, worldId }: VesselRosterProps) {
+  const t = useT();
   const [info, setInfo] = useState<WorldInfo | null>(null);
   const [rows, setRows] = useState<Contributor[]>([]);
   const [ownerToken, setOwnerToken] = useState<string | null>(null);
@@ -87,10 +89,10 @@ export function VesselRoster({ visible, onClose, worldId }: VesselRosterProps) {
       if (!ok) {
         // Revert: a privacy control must never lie about its state.
         setInfo({ ...info, isPublic: !next });
-        setToggleError('Could not change visibility. Your vessel is unchanged.');
+        setToggleError(t('vessel.err.visibility'));
       }
     },
-    [info, ownerToken],
+    [info, ownerToken, t],
   );
 
   if (!visible) return null;
@@ -119,7 +121,7 @@ export function VesselRoster({ visible, onClose, worldId }: VesselRosterProps) {
         <View style={styles.headerRow}>
           <View style={{ flex: 1 }}>
             <Text style={styles.title}>
-              {info?.displayName || 'Shared Vessel'}
+              {info?.displayName || t('vessel.shared')}
             </Text>
             {info && (
               <Text style={styles.subtitle}>
@@ -138,8 +140,8 @@ export function VesselRoster({ visible, onClose, worldId }: VesselRosterProps) {
           <>
             <Text style={styles.sectionLabel}>
               {rows.length === 0
-                ? 'No contributors yet'
-                : `${rows.length} contributor${rows.length === 1 ? '' : 's'} · ${total} marbles`}
+                ? t('vessel.noContributors')
+                : `${tPlural('plural.contributors', rows.length)} · ${tPlural('plural.marbles', total)}`}
             </Text>
 
             <ScrollView style={styles.list} testID="roster-list">
@@ -174,12 +176,12 @@ export function VesselRoster({ visible, onClose, worldId }: VesselRosterProps) {
                 <View style={styles.switchRow}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.switchLabel}>
-                      {info.isPublic ? 'Listed publicly' : 'Private'}
+                      {info.isPublic ? t('vessel.listedPublicly') : t('vessel.private')}
                     </Text>
                     <Text style={styles.switchHint}>
                       {info.isPublic
-                        ? 'Anyone can find this vessel in the public list.'
-                        : 'Only people with the code can join.'}
+                        ? t('vessel.findableHint')
+                        : t('vessel.privateHint')}
                     </Text>
                   </View>
                   <Switch
@@ -207,9 +209,9 @@ export function VesselRoster({ visible, onClose, worldId }: VesselRosterProps) {
               onPress={() => setShopOpen(true)}
               testID="open-skin-shop"
               accessibilityRole="button"
-              accessibilityLabel="Open skins"
+              accessibilityLabel={t('hud.skinsA11y')}
             >
-              <Text style={styles.skinsBtnText}>SKINS</Text>
+              <Text style={styles.skinsBtnText}>{t('skins.title')}</Text>
             </TouchableOpacity>
           </>
         )}

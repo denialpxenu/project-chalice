@@ -2,6 +2,8 @@ import React from 'react';
 import { StyleSheet, View, Text, TouchableOpacity } from 'react-native';
 import { revealVerdict } from '../game/guessFlow';
 import type { GuessReveal } from '../net/vesselClient';
+import { useT } from '../i18n';
+import type { MessageKey } from '../i18n/catalogs/en-US';
 
 /**
  * Completion reveal — the actual marble count, and what the guess earned.
@@ -30,8 +32,13 @@ export type GuessRevealSheetProps = {
 };
 
 /** Headline copy by bucket distance. Index 0 is an exact hit. */
-const HEADLINE = ['EXACT', 'SO CLOSE', 'NOT BAD', 'A BIT OFF'] as const;
-const HEADLINE_FAR = 'WAY OFF';
+const HEADLINE: readonly MessageKey[] = [
+  'guess.exact',
+  'guess.soClose',
+  'guess.notBad',
+  'guess.aBitOff',
+];
+const HEADLINE_FAR: MessageKey = 'guess.wayOff';
 
 export function GuessRevealSheet({
   visible,
@@ -39,13 +46,14 @@ export function GuessRevealSheet({
   level,
   onClose,
 }: GuessRevealSheetProps) {
+  const t = useT();
   if (!visible || !reveal) return null;
 
   const v = revealVerdict(reveal);
   const headline =
     v.distance == null
-      ? 'REVEALED'
-      : (HEADLINE[v.distance] ?? HEADLINE_FAR);
+      ? t('guess.revealed')
+      : t(HEADLINE[v.distance] ?? HEADLINE_FAR);
 
   return (
     <View style={styles.backdrop} testID="guess-reveal">
@@ -66,7 +74,7 @@ export function GuessRevealSheet({
         {/* Zero is stated explicitly rather than hidden: a silent 0 looks like a
             bug, whereas "no tokens this time" is understood. */}
         <Text style={styles.tokens} testID="reveal-tokens">
-          {v.awarded > 0 ? `+${v.awarded} tokens` : 'No tokens this time'}
+          {v.awarded > 0 ? `+${v.awarded} tokens` : t('guess.noTokens')}
         </Text>
 
         {v.distance != null && v.distance > 0 && (
@@ -79,7 +87,7 @@ export function GuessRevealSheet({
           style={styles.cta}
           onPress={onClose}
           testID="reveal-continue"
-          accessibilityLabel="Continue to the next generation"
+          accessibilityLabel={t('guess.continueA11y')}
         >
           <Text style={styles.ctaText}>NEXT GENERATION</Text>
         </TouchableOpacity>

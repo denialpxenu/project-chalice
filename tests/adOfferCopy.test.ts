@@ -1,10 +1,19 @@
 import {
   adOfferNotice,
   shouldKeepOfferOpen,
-  AD_CREDITED,
-  AD_PENDING,
+  adCredited,
+  adPending,
 } from '../src/ads/adOfferCopy';
 import type { WatchOutcome } from '../src/ads/rewardedFlow';
+
+/**
+ * These assertions read ENGLISH copy on purpose. Under Jest, `deviceLocales()`
+ * finds no bridge and returns `[]`, so the active locale is the `en-US`
+ * fallback — which makes this file a test of the outcome->sentence MAPPING, and
+ * `tests/i18nCopy.test.ts` the test of the same tone rules across all ten
+ * locales. Do not "fix" this by making the regexes locale-agnostic; that would
+ * delete the only check that the English wording is still correct.
+ */
 
 /**
  * Outcome copy.
@@ -22,7 +31,7 @@ const fail = (reason: string): WatchOutcome =>
 describe('adOfferNotice', () => {
   it('confirms a credited view', () => {
     expect(adOfferNotice({ ok: true, balance: 40, credited: true })).toBe(
-      AD_CREDITED,
+      adCredited(),
     );
   });
 
@@ -30,13 +39,13 @@ describe('adOfferNotice', () => {
     // The view completed, so the grant IS coming — hedging here reads as the
     // app trying to avoid paying.
     expect(adOfferNotice({ ok: true, balance: 30, credited: false })).toBe(
-      AD_PENDING,
+      adPending(),
     );
   });
 
   it('treats an unreadable balance as pending, not as a failure', () => {
     expect(adOfferNotice({ ok: true, balance: null, credited: false })).toBe(
-      AD_PENDING,
+      adPending(),
     );
   });
 

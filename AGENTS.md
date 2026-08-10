@@ -25,6 +25,23 @@ the open design questions blocking it. Locked decisions, in brief:
   string) gates on `process.env.APP_VARIANT !== 'production'` so it is
   dead-stripped from production bundles.
 
+## Localization — 10 locales shipped
+`docs/LOCALIZATION.md` is authoritative. Key constraints for anyone touching UI text:
+- **All player-facing strings go through `src/i18n`.** In components use `useT()`;
+  the imperative `t()` is for stores/flows only. Never hold `t` in a module-level
+  constant or a RAF/physics closure — both freeze the language.
+- **`src/i18n/catalogs/en-US.ts` is the source of truth.** Adding a key there
+  WITHOUT adding it to all nine other catalogs fails a parity test. Do string
+  work in batches, not piecemeal.
+- **No i18n library, no `Intl.PluralRules`, no `expo-localization`** — each was
+  rejected for a specific reason (bundle/peer-dep risk, missing ICU data in
+  Hermes, and native-rebuild-vs-OTA respectively). Don't "improve" this by adding
+  one; read §2 of the doc first.
+- **Plurals are pipe-separated by CLDR category** and the segment count differs
+  per language (ru = 3, ja/ko/id = 1, rest = 2). Never branch on `n === 1`.
+- **`RTL_LOCALES` is empty and a test keeps it empty.** Arabic needs a layout
+  pass, not a translation.
+
 ## SDK & Tooling
 - **Expo SDK 54 pinned** (matches user's Expo Go install). Read https://docs.expo.dev/versions/v54.0.0/ before native/config changes.
 - **Never `expo install <pkg>`** — use `npm install <pkg> --legacy-peer-deps`. SDK 54 + RN 0.81 + React 19 peer deps conflict otherwise.

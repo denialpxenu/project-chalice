@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, View, Text, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { AD_REWARD_TOKENS } from '../ads/adPolicy';
+import { useT, tPlural } from '../i18n';
 
 /**
  * Pre-level rewarded-ad offer.
@@ -68,6 +69,12 @@ export const AdOfferSheet: React.FC<AdOfferSheetProps> = ({
   onWatch,
   onDecline,
 }) => {
+  /**
+   * Subscribes this component to the active locale, so a language change
+   * re-renders it — which also makes the imperative `tPlural` below read the
+   * new locale rather than a stale one.
+   */
+  const t = useT();
   if (!visible) return null;
 
   /**
@@ -92,7 +99,7 @@ export const AdOfferSheet: React.FC<AdOfferSheetProps> = ({
 
         {typeof remainingToday === 'number' && remainingToday > 0 && (
           <Text style={styles.meta} testID="ad-offer-remaining">
-            {remainingToday} left today
+            {tPlural('plural.adsLeft', remainingToday)}
           </Text>
         )}
 
@@ -111,7 +118,7 @@ export const AdOfferSheet: React.FC<AdOfferSheetProps> = ({
             onPress={onDecline}
             disabled={busy}
             accessibilityRole="button"
-            accessibilityLabel="No thanks, continue without an ad"
+            accessibilityLabel={t('ad.declineA11y')}
             testID="ad-offer-decline"
           >
             <Text style={styles.declineText}>NO THANKS</Text>
@@ -128,7 +135,9 @@ export const AdOfferSheet: React.FC<AdOfferSheetProps> = ({
             {busy ? (
               <ActivityIndicator color="#0B1220" testID="ad-offer-spinner" />
             ) : (
-              <Text style={styles.watchText}>WATCH · +{AD_REWARD_TOKENS}</Text>
+              <Text style={styles.watchText}>
+                {t('ad.watch', { tokens: AD_REWARD_TOKENS })}
+              </Text>
             )}
           </TouchableOpacity>
         </View>

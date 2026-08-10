@@ -24,9 +24,22 @@
  */
 
 import type { WatchOutcome } from './rewardedFlow';
+import { t } from '../i18n';
+
+/**
+ * LOCALIZED as of the i18n pass. The wording rationale below is unchanged and
+ * now applies to all ten catalogs — the translators were briefed specifically
+ * that `capped` and `dismissed` must not read as faults, because a mistranslation
+ * there produces exactly the support ticket and one-star review this file exists
+ * to prevent.
+ *
+ * These are getters, not constants: `t()` reads the active locale at call time,
+ * so a module-level constant would freeze whatever language was active at import
+ * (English, since the store hydrates after module load).
+ */
 
 /** Shown after a view where the server balance was seen to rise. */
-export const AD_CREDITED = 'Tokens added. Enjoy the vessel.';
+export const adCredited = (): string => t('ad.notice.credited');
 
 /**
  * Shown after a completed view whose reward has not landed yet.
@@ -35,8 +48,7 @@ export const AD_CREDITED = 'Tokens added. Enjoy the vessel.';
  * grant is coming. Hedging here ("we may credit you") reads as the app trying to
  * avoid paying.
  */
-export const AD_PENDING =
-  'Thanks for watching — your tokens will appear in a moment.';
+export const adPending = (): string => t('ad.notice.pending');
 
 /**
  * Turn a flow outcome into one line of player-facing copy, or null when nothing
@@ -56,7 +68,7 @@ export const adOfferNotice = (o: WatchOutcome): string | null => {
    * rewardedFlow.ts. Checking for the property is robust either way.
    */
   if (o.ok || !('reason' in o)) {
-    return 'credited' in o && o.credited ? AD_CREDITED : AD_PENDING;
+    return 'credited' in o && o.credited ? adCredited() : adPending();
   }
 
   switch (o.reason) {
@@ -64,20 +76,20 @@ export const adOfferNotice = (o: WatchOutcome): string | null => {
       return null;
     case 'capped':
       // Not an error. State the reset so the player knows to come back.
-      return "That's all the ad rewards for today. The limit resets at midnight UTC.";
+      return t('ad.notice.capped');
     case 'unauthenticated':
       // Nothing to attribute a grant to. Actionable, so say what to do.
-      return 'Sign in to earn tokens from ads.';
+      return t('ad.notice.unauthenticated');
     case 'no_fill':
-      return 'No ad available right now. Try again in a little while.';
+      return t('ad.notice.noFill');
     case 'dismissed':
       // The player's own action, phrased as a fact, not a failure.
-      return 'Ad closed early — no tokens this time.';
+      return t('ad.notice.dismissed');
     case 'timeout':
-      return 'The ad took too long to load. Check your connection and try again.';
+      return t('ad.notice.timeout');
     case 'error':
     default:
-      return 'Could not load an ad just now. Nothing was charged.';
+      return t('ad.notice.error');
   }
 };
 

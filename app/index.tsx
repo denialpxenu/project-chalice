@@ -23,6 +23,7 @@ import {
   recordWatched,
 } from '../src/ads/adOffer';
 import { ADS_ENABLED } from '../src/ads/adsEnabled';
+import { useT } from '../src/i18n';
 import { ensureConsent } from '../src/ads/adConsent';
 import { watchRewardedAd } from '../src/ads/rewardedFlow';
 import { adOfferNotice, shouldKeepOfferOpen } from '../src/ads/adOfferCopy';
@@ -87,6 +88,11 @@ export default function GameScreen() {
   // as levels scale up.
   const [zoom, setZoom] = useState(1);
   const insets = useSafeAreaInsets();
+  /**
+   * Subscribed translator. Read at render time only — never captured inside the
+   * RAF/physics or interval closures below, which outlive a language change.
+   */
+  const t = useT();
   const hydrateSettings = useSettingsStore((s) => s.hydrate);
 
   const level = useGameStore((s) => s.level);
@@ -438,7 +444,7 @@ export default function GameScreen() {
         style={[styles.topRow, { top: insets.top + 8 }]}
         pointerEvents="box-none"
       >
-        <Text style={styles.title}>Marble Universe</Text>
+        <Text style={styles.title}>{t('brand.name')}</Text>
         <View style={styles.topRight} pointerEvents="auto">
           {/* Balance is omitted entirely when unknown (offline / no session)
               rather than shown as 0 — a false zero looks like tokens were lost. */}
@@ -452,7 +458,7 @@ export default function GameScreen() {
           <TouchableOpacity
             style={styles.gearBtn}
             onPress={() => setSettingsOpen(true)}
-            accessibilityLabel="Open settings"
+            accessibilityLabel={t('hud.settingsA11y')}
           >
             <Text style={styles.gearBtnText}>⚙</Text>
           </TouchableOpacity>
@@ -498,7 +504,7 @@ export default function GameScreen() {
           <TouchableOpacity
             style={styles.levelPill}
             onPress={() => setRosterOpen(true)}
-            accessibilityLabel="Show who is in this vessel"
+            accessibilityLabel={t('hud.rosterA11y')}
             testID="level-pill"
           >
             <Text style={styles.levelLabel}>LEVEL</Text>
@@ -515,7 +521,7 @@ export default function GameScreen() {
           <TouchableOpacity
             style={styles.previewPill}
             onPress={() => rejoinServer()}
-            accessibilityLabel="Return to shared vessel"
+            accessibilityLabel={t('hud.returnA11y')}
           >
             <Text style={styles.previewText}>PREVIEW · TAP TO REJOIN</Text>
           </TouchableOpacity>
@@ -526,9 +532,9 @@ export default function GameScreen() {
             style={styles.spawnBtn}
             onPress={() => { playSound('drop'); void dropMarble(); }}
             activeOpacity={0.7}
-            accessibilityLabel="Drop marble"
+            accessibilityLabel={t('action.dropA11y')}
           >
-            <Text style={styles.spawnBtnText}>DROP</Text>
+            <Text style={styles.spawnBtnText}>{t('action.drop')}</Text>
             <Text style={styles.spawnSubLabel}>{spawnSubLabel(fill, totalSpawned)}</Text>
           </TouchableOpacity>
         </View>

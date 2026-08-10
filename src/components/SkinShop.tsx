@@ -39,12 +39,14 @@ import {
   type CatalogueEntry,
 } from '../net/skinsClient';
 import { fetchTokenBalance } from '../net/vesselClient';
+import { useT, tPlural } from '../i18n';
+import type { MessageKey } from '../i18n/catalogs/en-US';
 
-const SURFACES: Array<{ key: SkinSurface; label: string }> = [
-  { key: 'marble', label: 'MARBLES' },
-  { key: 'glass', label: 'GLASS' },
-  { key: 'pedestal', label: 'PEDESTAL' },
-  { key: 'desert', label: 'DESERT' },
+const SURFACES: Array<{ key: SkinSurface; labelKey: MessageKey }> = [
+  { key: 'marble', labelKey: 'skins.cat.marbles' },
+  { key: 'glass', labelKey: 'skins.cat.glass' },
+  { key: 'pedestal', labelKey: 'skins.cat.pedestal' },
+  { key: 'desert', labelKey: 'skins.cat.desert' },
 ];
 
 export type SkinShopProps = {
@@ -56,6 +58,7 @@ export type SkinShopProps = {
 };
 
 export function SkinShop({ visible, onClose, worldId, ownerToken }: SkinShopProps) {
+  const t = useT();
   const catalogue = useSkinStore((s) => s.catalogue);
   const selection = useSkinStore((s) => s.selection);
   const refreshCatalogue = useSkinStore((s) => s.refreshCatalogue);
@@ -80,7 +83,7 @@ export function SkinShop({ visible, onClose, worldId, ownerToken }: SkinShopProp
       const r = await purchaseSkin(entry.id);
       if (r.ok) {
         setBalance(r.balance);
-        setNotice(`${entry.name} unlocked.`);
+        setNotice(t('skins.unlocked', { name: entry.name }));
         await refreshCatalogue();
       } else if (r.reason === 'insufficient') {
         setNotice(
@@ -90,22 +93,22 @@ export function SkinShop({ visible, onClose, worldId, ownerToken }: SkinShopProp
         );
         if (r.balance != null) setBalance(r.balance);
       } else if (r.reason === 'already_owned') {
-        setNotice('Already owned.');
+        setNotice(t('skins.err.alreadyOwned'));
         await refreshCatalogue();
       } else if (r.reason === 'offline') {
-        setNotice('You appear to be offline. Nothing was charged.');
+        setNotice(t('skins.err.offline'));
       } else {
-        setNotice('That did not go through. Nothing was charged.');
+        setNotice(t('skins.err.purchase'));
       }
       setBusyId(null);
     },
-    [refreshCatalogue],
+    [refreshCatalogue, t],
   );
 
   const onWear = useCallback(
     async (entry: CatalogueEntry) => {
       if (worldId == null || ownerToken == null) {
-        setNotice('Only the vessel owner can change what visitors see.');
+        setNotice(t('skins.err.ownerOnly'));
         return;
       }
       setBusyId(entry.id);
@@ -122,18 +125,18 @@ export function SkinShop({ visible, onClose, worldId, ownerToken }: SkinShopProp
       });
       if (r.ok) {
         applySelection(entry.surface as SkinSurface, entry.key);
-        setNotice(`${entry.name} is now on your vessel.`);
+        setNotice(t('skins.nowWorn', { name: entry.name }));
         await refreshCatalogue();
       } else if (r.reason === 'not_owned') {
-        setNotice('Buy it first — then it can go on the vessel.');
+        setNotice(t('skins.err.buyFirst'));
       } else if (r.reason === 'not_owner') {
-        setNotice('Only the vessel owner can change what visitors see.');
+        setNotice(t('skins.err.ownerOnly'));
       } else {
-        setNotice('Could not apply that skin. Your vessel is unchanged.');
+        setNotice(t('skins.err.apply'));
       }
       setBusyId(null);
     },
-    [worldId, ownerToken, applySelection, refreshCatalogue],
+    [worldId, ownerToken, applySelection, refreshCatalogue, t],
   );
 
   if (!visible) return null;
@@ -157,14 +160,14 @@ export function SkinShop({ visible, onClose, worldId, ownerToken }: SkinShopProp
     <View style={styles.backdrop} pointerEvents="box-none">
       <View style={styles.sheet}>
         <View style={styles.headerRow}>
-          <Text style={styles.title}>SKINS</Text>
+          <Text style={styles.title}>{t('skins.title')}</Text>
           <Text style={styles.balance}>
-            {balance != null ? `${balance} tokens` : ' '}
+            {balance != null ? tPlural('plural.tokens', balance) : ' '}
           </Text>
           <TouchableOpacity
             onPress={onClose}
             accessibilityRole="button"
-            accessibilityLabel="Close skins"
+            accessibilityLabel={t('skins.closeA11y')}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
             <Text style={styles.close}>✕</Text>
@@ -177,9 +180,9 @@ export function SkinShop({ visible, onClose, worldId, ownerToken }: SkinShopProp
           <ActivityIndicator style={styles.spinner} color="#A5B4FC" />
         ) : (
           <ScrollView style={styles.list}>
-            {SURFACES.map(({ key, label }) => (
+            {SURFACES.map(({ key, labelKey }) => (
               <View key={key}>
-                <Text style={styles.surfaceHeader}>{label}</Text>
+                <Text style={styles.surfaceHeader}>{t(labelKey)}</Text>
                 {bySurface(key).map((entry) => {
                   const worn = selection[key] === entry.key;
                   const busy = busyId === entry.id;
@@ -190,11 +193,11 @@ export function SkinShop({ visible, onClose, worldId, ownerToken }: SkinShopProp
                         <Text style={styles.price}>
                           {entry.owned
                             ? worn
-                              ? 'On your vessel'
-                              : 'Owned'
+                              ? t('skins.onYourVessel')
+                              : t('skins.owned')
                             : entry.price === 0
-                              ? 'Free'
-                              : `${entry.price} tokens`}
+                              ? t('skins.free')
+                              : tPlural('plural.tokens', entry.price)}
                         </Text>
                       </View>
                       {!entry.owned && entry.price > 0 ? (
@@ -227,7 +230,7 @@ export function SkinShop({ visible, onClose, worldId, ownerToken }: SkinShopProp
                             <ActivityIndicator color="#111827" size="small" />
                           ) : (
                             <Text style={styles.btnText}>
-                              {worn ? 'WORN' : 'WEAR'}
+                              {worn ? t('skins.worn') : t('skins.wear')}
                             </Text>
                           )}
                         </TouchableOpacity>

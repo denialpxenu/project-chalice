@@ -60,6 +60,7 @@ export const isMultiplayerConfigured = (): boolean =>
  * call time. `tests/entryGraphPurity.test.ts` enforces that.
  */
 import { createSessionStorage, isSessionDurable } from '../storage/sessionStore';
+import { ensureAnonSessionWith } from './authSession';
 
 let client: SupabaseClient | null = null;
 
@@ -115,23 +116,32 @@ export const getSupabase = (): SupabaseClient | null => {
  * (Authentication -> Providers -> Anonymous). If it is disabled this resolves to
  * null and the game still works — contributions are simply recorded with a NULL
  * user_id, because contributions.user_id is nullable by design.
+ *
+ * SINGLE-FLIGHT. Three call sites invoke this concurrently at launch
+ * (store.connect + two paths in worldActions). Previously each awaited
+ * getSession(), all saw "no session" because none had finished, and each called
+ * signInAnonymously() — minting one anonymous user PER CALLER and keeping only
+ * the last. The orphans took any tokens credited to them with them: 43 users
+ * accumulated for one device, with zero overlap between the wallet, ticket and
+ * entitlement owner sets. See src/net/authSession.ts.
  */
 export const ensureAnonSession = async (): Promise<string | null> => {
   const sb = getSupabase();
   if (!sb) return null;
-  try {
-    const { data } = await sb.auth.getSession();
-    if (data.session?.user?.id) return data.session.user.id;
-    const { data: signed, error } = await sb.auth.signInAnonymously();
-    if (error) {
-      console.warn('[net] anonymous sign-in unavailable:', error.message);
-      return null;
-    }
-    return signed.user?.id ?? null;
-  } catch (e) {
-    console.warn('[net] auth error:', e);
-    return null;
-  }
+  return ensureAnonSessionWith({
+    getSession: async () => {
+      const { data } = await sb.auth.getSession();
+      return data.session?.user?.id ?? null;
+    },
+    signInAnonymously: async () => {
+      const { data: signed, error } = await sb.auth.signInAnonymously();
+      if (error) {
+        console.warn('[net] anonymous sign-in unavailable:', error.message);
+        return null;
+      }
+      return signed.user?.id ?? null;
+    },
+  });
 };
 
 /** Row shape from the vessels table / realtime payloads. */

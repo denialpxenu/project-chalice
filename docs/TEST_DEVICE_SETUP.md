@@ -352,6 +352,37 @@ SELECT user_id, balance, updated_at FROM public.player_tokens
  ORDER BY updated_at DESC LIMIT 10;
 ```
 
+## Registered devices (keep this current)
+
+| Env | Device | Id |
+|---|---|---|
+| `preview` | Andrew's Pixel 9 Pro | `0050FE428D2BB813400332BED59550D2` |
+| `production` | earlier device (kept, harmless) | `0AD5F64A16B94690A2109DF2B21C250A` |
+| `production` | Andrew's Pixel 9 Pro | `0050FE428D2BB813400332BED59550D2` |
+
+**Set 2026-08-11.** `production` previously held ONLY the older id, so the Pixel
+was unregistered on the one build that carries **real** ad units — the exact
+configuration where an unregistered watch is a live billable impression. Both are
+now listed, comma-separated (`parseTestDeviceIds` de-duplicates and
+case-normalises; multi-id parsing is covered by tests).
+
+Check both environments, not just the one you are pushing to:
+
+```bash
+for e in preview production; do
+  printf '%-12s ' "$e"
+  npx eas-cli env:list --environment $e 2>/dev/null | grep ADMOB_TEST || echo '(none)'
+done
+```
+
+`env:update` is deprecated and `env:set` has no `--force`; the working
+invocation is `npx eas-cli env:set --environment <env> --name <NAME> --value <V>
+--visibility plaintext --non-interactive`.
+
+**The production id only takes effect on the NEXT production build** — it is
+inlined at bundle time, and the current internal-track AAB was built before this
+change.
+
 ## Removing a device
 
 ```bash

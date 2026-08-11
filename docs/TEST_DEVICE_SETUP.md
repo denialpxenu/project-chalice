@@ -59,6 +59,60 @@ charge** — it touches no payment processor. "Test the charges" has no object h
 
 ## Steps
 
+### 0. Get a build that can run ads at all
+
+Expo Go cannot (see above). You need the `preview` APK. **You very likely do not
+need to build one** — list what already exists first:
+
+```bash
+npx eas-cli build:list --platform android --limit 5 --non-interactive
+```
+
+Take the `Application Archive URL` of the newest `Profile preview` /
+`Distribution internal` row and install it directly over adb — no dashboard, no
+QR code, no phone browser:
+
+```bash
+ADB=/mnt/c/Users/acolo/AppData/Local/Android/Sdk/platform-tools/adb.exe
+curl -sL -o /tmp/mu_preview.apk "<Application Archive URL>"
+"$ADB" -s <SERIAL> install -r /tmp/mu_preview.apk
+```
+
+`-r` reinstalls in place. If it fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`
+that is a **signing-key** clash with a Play-signed copy, not a version problem:
+`"$ADB" -s <SERIAL> uninstall com.onyxmoon.marblesgenerations` first.
+
+**Confirm the binary can actually serve ads before spending any more time.** This
+reads the APK rather than trusting the build profile — the native SDK and the
+AdMob app id are in the manifest/dex, not in the JS bundle:
+
+```bash
+python3 - <<'PY'
+import zipfile, re
+z = zipfile.ZipFile('/tmp/mu_preview.apk')
+u16 = z.read('AndroidManifest.xml').decode('utf-16-le', errors='ignore')
+print('AdMob app id :', re.findall(r'ca-app-pub-[0-9]+~[0-9]+', u16) or 'NONE')
+print('AD_ID perm   :', 'com.google.android.gms.permission.AD_ID' in u16)
+dex = b''.join(z.read(n) for n in z.namelist() if n.endswith('.dex'))
+print('GMA classes  :', dex.count(b'com/google/android/gms/ads'))
+PY
+```
+
+Two traps that produce **false negatives** here, both hit on 2026-08-11:
+
+- `unzip` is **not installed** in this WSL image, so `unzip -l | grep` returns
+  zero matches for everything. Use Python's `zipfile`.
+- `AndroidManifest.xml` is **binary XML with UTF-16 strings**, so an ASCII
+  `grep`/`strings` finds no ad ids even when they are present. Decode
+  `utf-16-le` first.
+
+Verified for the 2026-08-11 preview APK (build `20bfbd87`): 743 GMA class refs,
+`AD_ID` permission present, app id `ca-app-pub-3940256099942544~…` — Google's
+**sample** app id, which is correct and desirable for a preview build. Sample
+units always fill and cannot bill anyone, so **harvesting the device id here
+carries zero fraud risk.** That is the whole reason to do step 1 on preview
+rather than on a real-unit build.
+
 ### 1. Get the device id from logcat
 
 Install the build, launch it, and reach a screen that requests an ad (finish
@@ -120,18 +174,39 @@ is gitignored, so a local value silently yields a build with no registration.
 `ADMOB_TEST_DEVICE_IDS` resolves to `undefined` on device while working fine in
 Jest. (That mistake has already shipped twice in this repo.)
 
-### 3. Rebuild — this is NOT an OTA change
+### 3. Ship the id — an OTA IS enough, NO rebuild required
 
-Env vars are **inlined at bundle time**, so an OTA update does pick up a new
-value:
+The heading here previously read *"Rebuild — this is NOT an OTA change"* and then
+the body said the opposite. Corrected 2026-08-11: the id is plain JS read through
+`process.env.EXPO_PUBLIC_ADMOB_TEST_DEVICE_IDS` and inlined by Metro **at bundle
+time**, so `eas update` carries it. A rebuild is only needed for native/manifest
+changes, and the ads module + AdMob app id are already in the installed APK.
+
+The catch that makes this subtle: **`eas update` bundles LOCALLY and does not
+read EAS env vars.** It reads your local `.env` (that is why
+`EXPO_PUBLIC_APP_VARIANT=preview` lives there). So setting the variable in EAS
+alone and pushing an OTA changes nothing — the exact "stale bundle" trap the old
+text warned about without explaining.
+
+Set it in BOTH places, for two different consumers:
 
 ```bash
-eas update --branch preview --message "register test device"
+# (a) local .env — consumed by `eas update` (OTA, takes effect immediately)
+echo 'EXPO_PUBLIC_ADMOB_TEST_DEVICE_IDS=33BE2250B43518CCDA7DE426D04EE231' >> .env
+
+# (b) EAS env — consumed by `eas build` (so the NEXT real build has it too)
+npx eas-cli env:create --environment preview \
+  --name EXPO_PUBLIC_ADMOB_TEST_DEVICE_IDS \
+  --value 33BE2250B43518CCDA7DE426D04EE231 \
+  --visibility plaintext
+
+# then, no rebuild:
+npx eas-cli update --branch preview --message "register test device"
 ```
 
-…but only if the value was set **before** the update was built. Setting the
-variable and pushing an OTA from a stale local bundle changes nothing. If in
-doubt, rebuild.
+Verify the id actually made it into the pushed bundle rather than trusting the
+push output — grep the local bundle Metro produced, or confirm the
+`TEST DEVICE MODE: ON` line on device.
 
 Bump `OTA_TAG` in `app/index.tsx` for each push so the in-app credits show which
 bundle is loaded.

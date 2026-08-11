@@ -271,21 +271,33 @@ export const showRewarded = (opts?: {
        * so a late call yields callbacks with an empty user_id and nobody gets
        * paid, with no error anywhere.
        */
-      if (opts?.ssvUserId && typeof ad.setServerSideVerificationOptions === 'function') {
-        try {
-          ad.setServerSideVerificationOptions({ userId: opts.ssvUserId });
-          /**
-           * Logged because its ABSENCE is the diagnosis. With grants stuck at
-           * zero, ssv=true here proves the nonce reached the ad request and
-           * moves the fault to AdMob/the callback; without it the fault is here.
-           */
-          console.warn(
-            adLifecycleLine('SSV_ATTACHED', { ssv: true, nonce: opts.ssvUserId }),
-          );
-        } catch (e) {
-          // Non-fatal for the VIEW, but it means no reward will land. Loud,
-          // because the symptom otherwise looks like an SSV/backend fault.
-          console.warn('[ads] could not attach SSV userId; reward will not credit:', e);
+      /**
+       * SSV IS CONFIGURED VIA REQUEST OPTIONS, NOT VIA A SETTER.
+       *
+       * `setServerSideVerificationOptions` DOES NOT EXIST on RewardedAd in
+       * react-native-google-mobile-ads v16 — SSV is accepted only through
+       * `createForAdRequest(unit, { serverSideVerificationOptions })` above.
+       *
+       * This block previously lived entirely inside the
+       * `typeof ad.setServerSideVerificationOptions === 'function'` guard, which
+       * is always false on v16. The attachment itself was fine (request options
+       * carried the userId), but the ONLY log line proving it lived in that dead
+       * branch — so `ADLIFECYCLE SSV_ATTACHED` never printed and SSV looked
+       * unconfigured while grants sat at zero. Log first, unconditionally; then
+       * additionally call the setter if some wrapper version offers one.
+       */
+      if (opts?.ssvUserId) {
+        console.warn(
+          adLifecycleLine('SSV_ATTACHED', { ssv: true, nonce: opts.ssvUserId }),
+        );
+
+        if (typeof ad.setServerSideVerificationOptions === 'function') {
+          try {
+            ad.setServerSideVerificationOptions({ userId: opts.ssvUserId });
+          } catch (e) {
+            // Non-fatal: the request options above are the authoritative path.
+            console.warn('[ads] optional SSV setter threw (request options still apply):', e);
+          }
         }
       }
 

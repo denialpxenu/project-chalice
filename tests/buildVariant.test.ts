@@ -129,24 +129,41 @@ describe('debug controls are gated in source', () => {
   });
 
   it('has no skipToLevel call site outside the preview gate', () => {
-    // Guards against someone later adding a second debug control elsewhere in
-    // the file. Line-based rather than regex-block-based: matching a balanced
-    // JSX subtree with a regex is brittle and would silently pass.
+    /**
+     * Guards a CHEAT VECTOR: skipToLevel manipulates a server-authoritative
+     * shared count, so it must be dead-stripped from production bundles.
+     *
+     * Line-based rather than regex-block-based: matching a balanced JSX subtree
+     * with a regex is brittle and would silently pass.
+     *
+     * MUST handle MULTIPLE gated blocks. This originally located the FIRST
+     * `IS_PREVIEW && (` and assumed the debug rail lived in it — which broke the
+     * moment a second preview-only block (the build-id HUD line) was added
+     * ABOVE it, reporting the cheat rail as ungated when it had not moved.
+     * A guard that fails when unrelated preview UI is added would get
+     * "fixed" by loosening it, so it now collects every gate range and asserts
+     * each call site falls inside ONE of them.
+     */
     const lines = src.split('\n');
-    const gateLine = lines.findIndex((l) => /IS_PREVIEW\s*&&\s*\(/.test(l));
-    expect(gateLine).toBeGreaterThan(-1);
 
-    // The gated block ends at the first line whose indentation returns to the
-    // gate's level and which closes the expression.
-    const gateIndent = lines[gateLine].search(/\S/);
-    let endLine = lines.length - 1;
-    for (let i = gateLine + 1; i < lines.length; i++) {
-      const indent = lines[i].search(/\S/);
-      if (indent === gateIndent && /^\s*\)\}/.test(lines[i])) {
-        endLine = i;
-        break;
+    /** Every `IS_PREVIEW && (` block, as [startLine, endLine] pairs. */
+    const gates: Array<[number, number]> = [];
+    for (let g = 0; g < lines.length; g++) {
+      if (!/IS_PREVIEW\s*&&\s*\(/.test(lines[g])) continue;
+      const gateIndent = lines[g].search(/\S/);
+      let end = lines.length - 1;
+      for (let i = g + 1; i < lines.length; i++) {
+        const indent = lines[i].search(/\S/);
+        if (indent === gateIndent && /^\s*\)\}/.test(lines[i])) {
+          end = i;
+          break;
+        }
       }
+      gates.push([g, end]);
     }
+
+    // The parser itself must find something, or every assertion below is vacuous.
+    expect(gates.length).toBeGreaterThan(0);
 
     const callLines = lines
       .map((l, i) => ({ l, i }))
@@ -155,8 +172,10 @@ describe('debug controls are gated in source', () => {
 
     expect(callLines.length).toBeGreaterThan(0);
     for (const i of callLines) {
-      expect(i).toBeGreaterThan(gateLine);
-      expect(i).toBeLessThan(endLine);
+      const inSomeGate = gates.some(([start, end]) => i > start && i < end);
+      // Message names the offending line, since "false is not true" on a source
+      // guard is otherwise unactionable.
+      expect(inSomeGate).toBe(true);
     }
   });
 });

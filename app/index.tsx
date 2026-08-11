@@ -26,6 +26,7 @@ import { ADS_ENABLED } from '../src/ads/adsEnabled';
 import { useT } from '../src/i18n';
 import { ensureConsent } from '../src/ads/adConsent';
 import { testDeviceIds } from '../src/ads/testDevices';
+import { buildIdLabel, adsUsingTestIds } from '../src/config/buildIdentity';
 import { watchRewardedAd } from '../src/ads/rewardedFlow';
 import { adOfferNotice, shouldKeepOfferOpen } from '../src/ads/adOfferCopy';
 import { utcDayKey, MAX_ADS_PER_DAY } from '../src/ads/adPolicy';
@@ -39,7 +40,7 @@ import {
 } from '../src/net/vesselClient';
 
 // Version line for OTA verification — shown in HUD.
-const OTA_TAG = 'v0.21.0+skins';
+const OTA_TAG = 'v0.22.0+buildid';
 
 // Zoom is a MULTIPLIER on the auto-fit distance, not an absolute distance, so
 // framing stays correct as the vessel grows each level.
@@ -467,7 +468,32 @@ export default function GameScreen() {
             </View>
           )}
           {/* Version string is developer scaffolding — preview builds only. */}
-          {IS_PREVIEW && <Text style={styles.version}>{OTA_TAG}</Text>}
+          {/**
+           * OTA tag PLUS the build identity.
+           *
+           * The suffixed applicationId (app.config.js) means a tester can have
+           * the preview build and the Play build installed SIMULTANEOUSLY —
+           * that is the entire point of it. So "which build is this?" becomes a
+           * real question, and a bug report against the wrong build is
+           * unanswerable without this line.
+           *
+           * `buildIdLabel()` is null on the bare production id (nothing to
+           * disambiguate) and the whole line is preview-gated anyway, so
+           * players never see it. Also prints the ad-id state, because
+           * "PREVIEW + test ads" is the safe combination and "PREVIEW + real
+           * ads" is a click-fraud risk worth noticing at a glance.
+           */}
+          {IS_PREVIEW && (
+            <Text style={styles.version} testID="build-id">
+              {[
+                OTA_TAG,
+                buildIdLabel(),
+                adsUsingTestIds() === false ? 'REAL-ADS' : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
+          )}
           <TouchableOpacity
             style={styles.gearBtn}
             onPress={() => setSettingsOpen(true)}

@@ -14,9 +14,18 @@ and build-variant policy. `docs/BACKLOG.md` holds requested-but-unbuilt work and
 the open design questions blocking it. Locked decisions, in brief:
 - **Identity: Play Games Services**, not Google OAuth. Supabase has no PGS
   provider, so verification goes through a Supabase Edge Function.
-- **Anon auth is enabled** and stays; PGS layers on top. Anon→PGS account
-  linking requires DURABLE session storage — the current in-memory auth shim
-  loses the user on restart and must be migrated to `kv.ts` `secret` first.
+- **Anon auth is enabled** and stays; PGS layers on top. Durable session storage
+  is DONE: `src/data/sessionStore.ts` persists the Supabase session into
+  `kv.ts` `secret` (SecureStore), chunked to dodge the 2048-byte item limit.
+  `ensureAnonSession()` in `src/data/authIdentity.ts` is **single-flight** — it
+  must stay that way. Before that fix, three concurrent launch-time callers
+  (`store.connect()` + two in `worldActions.ts`) each saw "no session" and each
+  called `signInAnonymously()`, minting a fresh user per launch; token balances
+  and AdMob SSV rewards landed on abandoned users. Never call
+  `supabase.auth.signInAnonymously()` directly — always go through
+  `ensureAnonSession()`. The device logs `AUTHIDENTITY user=<8char>
+  origin=created|restored durable=<bool>`; `origin=restored` on a second launch
+  is the regression check.
 - **Skins are per-vessel** (marbles, glass, pedestal, desert); the owner's
   choice is what visitors see.
 - **Monetize with BOTH rewarded ads and IAP.** Entitlements are server-side

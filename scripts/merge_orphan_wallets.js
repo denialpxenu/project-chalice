@@ -33,12 +33,15 @@ const TARGET = intoAt >= 0 ? argv[intoAt + 1] : null;
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// The device only ever prints an 8-char fingerprint, so accept that directly and
+// resolve it against auth.users. Ambiguity is a hard error, never a guess.
+const PREFIX_RE = /^[0-9a-f]{8}$/i;
 
-if (!TARGET || !UUID_RE.test(TARGET)) {
+if (!TARGET || !(UUID_RE.test(TARGET) || PREFIX_RE.test(TARGET))) {
   console.error(
-    'usage: node scripts/merge_orphan_wallets.js --into <full-user-uuid> [--commit]\n' +
-      '  The uuid comes from the AUTHIDENTITY line on the device (it is fingerprinted\n' +
-      '  to 8 chars there; get the full id from auth.users or the app logs).',
+    'usage: node scripts/merge_orphan_wallets.js --into <uuid|8-char-prefix> [--commit]\n' +
+      '  The 8-char prefix is exactly what the AUTHIDENTITY line on the device prints,\n' +
+      '  e.g. "AUTHIDENTITY user=b49914f3" -> --into b49914f3',
   );
   process.exit(2);
 }
@@ -55,28 +58,50 @@ const c = new Client({
 (async () => {
   await c.connect();
 
-  const exists = await c.query('SELECT 1 FROM auth.users WHERE id = $1', [TARGET]);
+  // Resolve an 8-char fingerprint to a full uuid. A prefix collision must abort:
+  // merging a wallet into the wrong user is unrecoverable without another migration.
+  let target = TARGET;
+  if (PREFIX_RE.test(TARGET)) {
+    const m = await c.query(
+      "SELECT id::text FROM auth.users WHERE id::text LIKE $1 || '%'",
+      [TARGET.toLowerCase()],
+    );
+    if (m.rowCount === 0) {
+      throw new Error(`no auth.users row starts with ${TARGET}`);
+    }
+    if (m.rowCount > 1) {
+      throw new Error(
+        `fingerprint ${TARGET} is ambiguous (${m.rowCount} users) — pass the full uuid:\n` +
+          m.rows.map((r) => `  ${r.id}`).join('\n'),
+      );
+    }
+    target = m.rows[0].id;
+    console.log(`resolved    : ${TARGET} -> ${target}`);
+  }
+  const TARGET_ID = target;
+
+  const exists = await c.query('SELECT 1 FROM auth.users WHERE id = $1', [TARGET_ID]);
   if (exists.rowCount === 0) {
     throw new Error(
-      `target ${TARGET} is not an existing auth.users row — refusing to create a wallet for a nonexistent user`,
+      `target ${TARGET_ID} is not an existing auth.users row — refusing to create a wallet for a nonexistent user`,
     );
   }
 
   const src = await c.query(
     `SELECT user_id::text, balance FROM public.player_tokens
       WHERE balance > 0 AND user_id <> $1 ORDER BY balance DESC`,
-    [TARGET],
+    [TARGET_ID],
   );
   const moving = src.rows.reduce((s, r) => s + Number(r.balance), 0);
 
   const cur = await c.query(
     'SELECT balance FROM public.player_tokens WHERE user_id = $1',
-    [TARGET],
+    [TARGET_ID],
   );
   const before = cur.rowCount ? Number(cur.rows[0].balance) : 0;
 
   console.log(`mode        : ${COMMIT ? 'COMMIT' : 'DRY RUN'}`);
-  console.log(`target      : ${TARGET.slice(0, 8)} (balance ${before})`);
+  console.log(`target      : ${TARGET_ID.slice(0, 8)} (balance ${before})`);
   console.log(`source rows : ${src.rowCount}`);
   for (const r of src.rows) console.log(`  - ${r.user_id.slice(0, 8)}  ${r.balance}`);
   console.log(`moving      : ${moving} tokens`);
@@ -98,13 +123,13 @@ const c = new Client({
          SET balance = public.player_tokens.balance + EXCLUDED.balance,
              earned_total = public.player_tokens.earned_total + EXCLUDED.earned_total,
              updated_at = now()`,
-      [TARGET, moving],
+      [TARGET_ID, moving],
     );
     // Zero the sources rather than deleting: keeps the merge auditable.
     await c.query(
       `UPDATE public.player_tokens SET balance = 0, updated_at = now()
         WHERE balance > 0 AND user_id <> $1`,
-      [TARGET],
+      [TARGET_ID],
     );
     await c.query('COMMIT');
   } catch (e) {
@@ -114,7 +139,7 @@ const c = new Client({
 
   const after = await c.query(
     'SELECT balance FROM public.player_tokens WHERE user_id = $1',
-    [TARGET],
+    [TARGET_ID],
   );
   console.log(`\nCOMMITTED. target balance is now ${after.rows[0].balance}`);
 

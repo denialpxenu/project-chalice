@@ -2,40 +2,67 @@ import * as path from 'path';
 import * as fs from 'fs';
 
 /**
- * PER-VARIANT APPLICATION ID guards.
+ * APPLICATION ID INVARIANCE guards.
  *
  * ============================================================================
- * WHY THIS IS TESTED, AND WHY THESE ASSERTIONS AND NOT OTHERS
+ * WHAT CHANGED, AND WHY THIS FILE INVERTED
  * ============================================================================
- * The problem being solved: a sideloaded preview APK and the Play build shared
- * one package name but were signed with DIFFERENT keys (local EAS keystore vs
- * Google Play App Signing), so installing one over the other failed with
- * INSTALL_FAILED_UPDATE_INCOMPATIBLE — surfaced by the Play Store as "another
+ * A per-variant suffix (`.preview` / `.dev`) briefly existed to work around
+ * INSTALL_FAILED_UPDATE_INCOMPATIBLE — a sideloaded preview APK and the Play
+ * build shared one package name but were signed with different keys (local EAS
+ * keystore vs Google Play App Signing), surfaced by the Play Store as "another
  * user has already installed an incompatible version".
  *
- * The fix suffixes the applicationId for non-production variants so the builds
- * are separate apps to Android and can coexist.
+ * It was REMOVED. The conflict is cleared once, by uninstalling the sideloaded
+ * copy (`adb uninstall`, which clears the record for all users including the
+ * invisible profiles that produce the "another user" wording). A second
+ * applicationId is permanent complexity in exchange for a one-off fix, and it
+ * introduced a NEW failure mode: two identically-named launcher icons, so a bug
+ * report no longer identifies which build produced it.
  *
- * THE RISK THE FIX INTRODUCES IS FAR WORSE THAN THE BUG IT FIXES.
- * `com.onyxmoon.marblesgenerations` is PUBLISHED. A Play applicationId can never
- * be changed or reused: shipping a suffixed id to production would orphan the
- * listing, every install, every review, and the Play App Signing key, with no
- * way back and no way to reclaim the original id.
+ * ============================================================================
+ * THESE TESTS NOW PIN THE OPPOSITE INVARIANT
+ * ============================================================================
+ * `com.onyxmoon.marblesgenerations` is PUBLISHED, and a Play applicationId can
+ * never be changed or reused: shipping a suffixed id would orphan the listing,
+ * every install, every review and the Play App Signing key, with no way back and
+ * no way to reclaim the original.
  *
- * So the majority of this file pins ONE invariant from every angle: production
- * is bare. A single test asserting the happy path would not be enough, because
- * the dangerous cases are all the ways the variant can fail to be 'production'
- * — unset, misspelled, wrong case, whitespace, or a value someone adds later.
+ * Previously that risk was managed by a fail-closed default. Now it is
+ * structural — there is no code path that can produce a suffix at all — and the
+ * job of this file is to keep it that way. Most of it therefore asserts ONE
+ * thing from many angles: the id is byte-identical for EVERY variant value,
+ * including the malformed ones a future edit might introduce.
+ *
+ * Kept (rather than deleted) deliberately: a re-introduced suffix would
+ * otherwise be caught by nothing, and the temptation to re-add one recurs every
+ * time the install conflict reappears on a new device.
  */
 
 const CONFIG_PATH = path.join(__dirname, '..', 'app.config.js');
 
 const PROD_ID = 'com.onyxmoon.marblesgenerations';
+const PROD_SCHEME = 'marblesgen';
+const PROD_NAME = 'Marble Universe';
+
+/** Every variant value worth exercising, including the malformed ones. */
+const ALL_VARIANTS: Array<string | undefined> = [
+  undefined,
+  '',
+  'production',
+  'preview',
+  'development',
+  'staging',
+  'Preview',
+  ' preview ',
+  'previw',
+  'true',
+];
 
 const baseConfig = () => ({
-  name: 'Marble Universe',
+  name: PROD_NAME,
   slug: 'marbles-generations',
-  scheme: 'marblesgen',
+  scheme: PROD_SCHEME,
   plugins: ['expo-router'],
   android: { package: PROD_ID },
   ios: { bundleIdentifier: PROD_ID },
@@ -58,75 +85,30 @@ const loadConfig = (
   }
 };
 
-describe('production applicationId is IMMUTABLE', () => {
-  it('is bare for the explicit production variant', () => {
-    const c = loadConfig({ EXPO_PUBLIC_APP_VARIANT: 'production' });
-    expect(c.android.package).toBe(PROD_ID);
-    expect(c.ios.bundleIdentifier).toBe(PROD_ID);
-  });
-
-  /**
-   * FAILS CLOSED, exactly like src/config/variant.ts.
-   *
-   * Every one of these must produce the PRODUCTION id. The asymmetry is
-   * deliberate: guessing "preview" wrong publishes an unrecoverable throwaway
-   * id, whereas guessing "production" wrong merely reproduces the original
-   * install conflict on a test device.
-   */
-  it.each([
-    ['unset', undefined],
-    ['empty', ''],
-    ['misspelled', 'previw'],
-    ['wrong case', 'Preview'],
-    ['padded', ' preview '],
-    ['unknown future value', 'staging'],
-    ['nonsense', 'true'],
-  ])('is bare when the variant is %s', (_label, value) => {
+describe('applicationId is INVARIANT across every variant', () => {
+  it.each(ALL_VARIANTS)('variant %p yields the published id', (value) => {
     const c = loadConfig({ EXPO_PUBLIC_APP_VARIANT: value });
     expect(c.android.package).toBe(PROD_ID);
     expect(c.ios.bundleIdentifier).toBe(PROD_ID);
   });
 
-  it('never emits a suffix that is not one of the two known variants', () => {
-    // Belt and braces: whatever the variant, the package is either bare or one
-    // of exactly two suffixed forms. A typo'd suffix ('.previw') would install
-    // fine and silently create a THIRD app nothing ever updates.
-    const allowed = [PROD_ID, `${PROD_ID}.preview`, `${PROD_ID}.dev`];
-    for (const v of [
-      undefined,
-      '',
-      'production',
-      'preview',
-      'development',
-      'staging',
-      'Preview',
-    ]) {
-      expect(allowed).toContain(
-        loadConfig({ EXPO_PUBLIC_APP_VARIANT: v }).android.package,
-      );
+  it('emits NO suffix under any variant, not even a recognised one', () => {
+    /**
+     * The direct regression guard for re-introducing ID_SUFFIX. Asserts the
+     * absence of a trailing `.preview` / `.dev` rather than equality alone, so
+     * the failure message names the actual mistake.
+     */
+    for (const v of ALL_VARIANTS) {
+      const pkg = loadConfig({ EXPO_PUBLIC_APP_VARIANT: v }).android.package;
+      expect(pkg).not.toMatch(/\.(preview|dev|prod|staging)$/);
+      expect(pkg.split('.')).toHaveLength(3);
     }
-  });
-});
-
-describe('non-production variants get their own applicationId', () => {
-  it('suffixes preview so it coexists with the Play build', () => {
-    const c = loadConfig({ EXPO_PUBLIC_APP_VARIANT: 'preview' });
-    expect(c.android.package).toBe(`${PROD_ID}.preview`);
-    expect(c.ios.bundleIdentifier).toBe(`${PROD_ID}.preview`);
-  });
-
-  it('suffixes development distinctly from preview', () => {
-    // Three coexisting builds, not two: a dev-client build and an internal
-    // preview APK on one device is a normal state during a debugging session.
-    const c = loadConfig({ EXPO_PUBLIC_APP_VARIANT: 'development' });
-    expect(c.android.package).toBe(`${PROD_ID}.dev`);
-    expect(c.android.package).not.toBe(`${PROD_ID}.preview`);
   });
 
   it('produces a valid Android package name', () => {
     // Android requires at least two dot-separated segments, each starting with a
     // letter. An invalid id fails at PREBUILD with an opaque Gradle error.
-    for (const v of ['preview', 'development', 'production']) {
+    for (const v of ALL_VARIANTS) {
       const pkg = loadConfig({ EXPO_PUBLIC_APP_VARIANT: v }).android.package;
       expect(pkg).toMatch(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/);
       expect(pkg).not.toMatch(/\.\.|\.$/);
@@ -134,58 +116,31 @@ describe('non-production variants get their own applicationId', () => {
   });
 });
 
-describe('the launcher label distinguishes the builds', () => {
-  it('renames non-production builds', () => {
-    // The whole point is having both installed at once. Two identical icons is
-    // how a tester files a bug against the wrong build.
-    expect(loadConfig({ EXPO_PUBLIC_APP_VARIANT: 'preview' }).name).toBe('MU Preview');
-    expect(loadConfig({ EXPO_PUBLIC_APP_VARIANT: 'development' }).name).toBe('MU Dev');
-  });
-
-  it('leaves the production name untouched', () => {
-    // The store listing title comes from Play, but the LAUNCHER label comes
-    // from here — shipping "MU Preview" on the icon would be a visible defect.
-    expect(loadConfig({ EXPO_PUBLIC_APP_VARIANT: 'production' }).name).toBe(
-      'Marble Universe',
-    );
-    expect(loadConfig({}).name).toBe('Marble Universe');
-  });
-
-  it('keeps labels short enough for a launcher', () => {
-    for (const v of ['preview', 'development']) {
-      expect(
-        loadConfig({ EXPO_PUBLIC_APP_VARIANT: v }).name.length,
-      ).toBeLessThanOrEqual(12);
-    }
+describe('the launcher label is invariant', () => {
+  it.each(ALL_VARIANTS)('variant %p keeps the shipped name', (value) => {
+    /**
+     * The LAUNCHER label comes from here (the store listing title comes from
+     * Play). While the suffix existed this deliberately became "MU Preview" /
+     * "MU Dev"; with one package name there is only ever one installed app, so a
+     * renamed launcher icon would be a defect with no upside.
+     */
+    expect(loadConfig({ EXPO_PUBLIC_APP_VARIANT: value }).name).toBe(PROD_NAME);
   });
 });
 
-describe('the deep-link scheme is suffixed too', () => {
-  it('gives each variant its own scheme', () => {
+describe('the deep-link scheme is invariant', () => {
+  it.each(ALL_VARIANTS)('variant %p keeps the registered scheme', (value) => {
     /**
-     * Two installed apps registering `marblesgen://` make Android show a
-     * disambiguation chooser and it may route the link to the WRONG build. For
-     * an auth/OAuth redirect that means the callback silently lands in the other
-     * app and the sign-in appears to hang with no error anywhere.
+     * Any registered redirect URI (Supabase auth, PGS) is keyed to this EXACT
+     * value. A suffixed scheme silently breaks the callback: the redirect
+     * resolves to no installed handler, and the sign-in appears to hang with no
+     * error anywhere.
      */
-    expect(loadConfig({ EXPO_PUBLIC_APP_VARIANT: 'preview' }).scheme).toBe(
-      'marblesgenpreview',
-    );
-    expect(loadConfig({ EXPO_PUBLIC_APP_VARIANT: 'development' }).scheme).toBe(
-      'marblesgendev',
-    );
-  });
-
-  it('leaves the production scheme untouched', () => {
-    // Any registered redirect URI (Supabase, PGS) is keyed to this exact value.
-    expect(loadConfig({ EXPO_PUBLIC_APP_VARIANT: 'production' }).scheme).toBe(
-      'marblesgen',
-    );
-    expect(loadConfig({}).scheme).toBe('marblesgen');
+    expect(loadConfig({ EXPO_PUBLIC_APP_VARIANT: value }).scheme).toBe(PROD_SCHEME);
   });
 
   it('emits a scheme with no dots, which are invalid in a URI scheme', () => {
-    for (const v of ['preview', 'development', 'production']) {
+    for (const v of ALL_VARIANTS) {
       const s = loadConfig({ EXPO_PUBLIC_APP_VARIANT: v }).scheme;
       expect(s).not.toContain('.');
       expect(s).toMatch(/^[a-z][a-z0-9+.-]*$/);
@@ -194,20 +149,20 @@ describe('the deep-link scheme is suffixed too', () => {
 });
 
 describe('the running build can report its own identity', () => {
-  it('exposes the resolved applicationId in extra', () => {
-    // A tester reporting "it still will not install" is answerable immediately
-    // if the build on screen can say which package it actually is.
-    expect(
-      loadConfig({ EXPO_PUBLIC_APP_VARIANT: 'preview' }).extra.applicationId,
-    ).toBe(`${PROD_ID}.preview`);
-    expect(
-      loadConfig({ EXPO_PUBLIC_APP_VARIANT: 'production' }).extra.applicationId,
-    ).toBe(PROD_ID);
+  it('exposes the applicationId in extra for every variant', () => {
+    // Read back by src/config/buildIdentity.ts and rendered in the debug HUD.
+    // Still emitted after the suffix removal precisely so an accidental future
+    // suffix is visible AT RUNTIME, not only in CI.
+    for (const v of ALL_VARIANTS) {
+      expect(loadConfig({ EXPO_PUBLIC_APP_VARIANT: v }).extra.applicationId).toBe(
+        PROD_ID,
+      );
+    }
   });
 
   it('matches android.package exactly', () => {
     // Two sources for one fact; if they ever disagree the HUD lies.
-    for (const v of [undefined, 'preview', 'development', 'production']) {
+    for (const v of ALL_VARIANTS) {
       const c = loadConfig({ EXPO_PUBLIC_APP_VARIANT: v });
       expect(c.extra.applicationId).toBe(c.android.package);
     }
@@ -215,8 +170,8 @@ describe('the running build can report its own identity', () => {
 });
 
 describe('failure modes', () => {
-  it('throws rather than emitting a bare suffix when the base id is missing', () => {
-    // Without the guard this yields package '.preview' — which fails at Gradle
+  it('throws rather than emitting an unusable id when the base is missing', () => {
+    // Without the guard this yields an undefined package, which fails at Gradle
     // with an unrelated-looking error long after the real mistake.
     expect(() =>
       loadConfig(
@@ -226,22 +181,39 @@ describe('failure modes', () => {
     ).toThrow(/android\.package/);
   });
 
-  it('does not require ios config to be present', () => {
+  it('does not fabricate an ios bundleIdentifier when ios config is absent', () => {
     // Android-only builds are the current reality; a missing ios block must not
-    // fabricate a bundleIdentifier of 'undefined.preview'.
+    // invent one.
     const cfg = { ...baseConfig() } as Record<string, unknown>;
     delete cfg.ios;
     const c = loadConfig({ EXPO_PUBLIC_APP_VARIANT: 'preview' }, cfg);
     expect(c.ios?.bundleIdentifier).toBeUndefined();
+  });
+
+  it('passes the base id through untouched rather than rebuilding it', () => {
+    /**
+     * Uses a DIFFERENT id than the real one, so this fails if app.config.js ever
+     * hard-codes `com.onyxmoon.marblesgenerations` instead of reading app.json.
+     * A hard-coded id would keep every other test in this file green while
+     * silently ignoring the actual source of truth.
+     */
+    const cfg = {
+      ...baseConfig(),
+      android: { package: 'com.example.other' },
+      ios: { bundleIdentifier: 'com.example.other' },
+    };
+    const c = loadConfig({ EXPO_PUBLIC_APP_VARIANT: 'preview' }, cfg);
+    expect(c.android.package).toBe('com.example.other');
+    expect(c.extra.applicationId).toBe('com.example.other');
   });
 });
 
 describe('app.json remains the single source of the production id', () => {
   it('still declares the bare published package', () => {
     /**
-     * The suffix is computed, so app.json must keep holding the PUBLISHED id.
-     * If someone "helpfully" writes the suffixed id into app.json, production
-     * builds inherit it and ship an unrecoverable package name.
+     * app.json is now the ONLY place the id is written. If someone "helpfully"
+     * writes a suffixed id here, every build inherits it — including production,
+     * which would ship an unrecoverable package name.
      */
     const appJson = JSON.parse(
       fs.readFileSync(path.join(__dirname, '..', 'app.json'), 'utf8'),
@@ -249,5 +221,24 @@ describe('app.json remains the single source of the production id', () => {
     expect(appJson.expo.android.package).toBe(PROD_ID);
     expect(appJson.expo.ios.bundleIdentifier).toBe(PROD_ID);
     expect(appJson.expo.android.package).not.toMatch(/\.(preview|dev)$/);
+    expect(appJson.expo.scheme).toBe(PROD_SCHEME);
+  });
+});
+
+describe('no suffix machinery remains in the config source', () => {
+  it('does not define an ID_SUFFIX map', () => {
+    /**
+     * Source-level guard, complementing the behavioural ones above. Behavioural
+     * tests prove the CURRENT output is bare; this catches a reintroduced but
+     * not-yet-wired suffix table, which is how the mechanism would come back —
+     * added first, applied second.
+     */
+    const src = fs.readFileSync(CONFIG_PATH, 'utf8');
+    // Strip block comments: the header documents the removed mechanism ON
+    // PURPOSE, and matching prose would make this guard unmaintainable.
+    const code = src.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(code).not.toMatch(/ID_SUFFIX/);
+    expect(code).not.toMatch(/['"`]\.preview['"`]/);
+    expect(code).not.toMatch(/['"`]\.dev['"`]/);
   });
 });

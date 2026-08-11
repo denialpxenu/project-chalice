@@ -26,7 +26,7 @@ import { ADS_ENABLED } from '../src/ads/adsEnabled';
 import { useT } from '../src/i18n';
 import { ensureConsent } from '../src/ads/adConsent';
 import { testDeviceIds } from '../src/ads/testDevices';
-import { buildIdLabel, adsUsingTestIds } from '../src/config/buildIdentity';
+import { adsUsingTestIds } from '../src/config/buildIdentity';
 import { watchRewardedAd } from '../src/ads/rewardedFlow';
 import { adOfferNotice, shouldKeepOfferOpen } from '../src/ads/adOfferCopy';
 import { utcDayKey, MAX_ADS_PER_DAY } from '../src/ads/adPolicy';
@@ -40,7 +40,7 @@ import {
 } from '../src/net/vesselClient';
 
 // Version line for OTA verification — shown in HUD.
-const OTA_TAG = 'v0.22.0+buildid';
+const OTA_TAG = 'v0.23.0+nosuffix';
 
 // Zoom is a MULTIPLIER on the auto-fit distance, not an absolute distance, so
 // framing stays correct as the vessel grows each level.
@@ -469,25 +469,22 @@ export default function GameScreen() {
           )}
           {/* Version string is developer scaffolding — preview builds only. */}
           {/**
-           * OTA tag PLUS the build identity.
+           * OTA tag plus the ad-id state.
            *
-           * The suffixed applicationId (app.config.js) means a tester can have
-           * the preview build and the Play build installed SIMULTANEOUSLY —
-           * that is the entire point of it. So "which build is this?" becomes a
-           * real question, and a bug report against the wrong build is
-           * unanswerable without this line.
+           * The applicationId is now INVARIANT across variants (the `.preview`
+           * suffix was removed), so there is only ever one Marble Universe
+           * installed and nothing to disambiguate — `buildIdLabel()` is
+           * deliberately not rendered here. It still exists and is still
+           * asserted, so a re-introduced suffix would surface at runtime.
            *
-           * `buildIdLabel()` is null on the bare production id (nothing to
-           * disambiguate) and the whole line is preview-gated anyway, so
-           * players never see it. Also prints the ad-id state, because
-           * "PREVIEW + test ads" is the safe combination and "PREVIEW + real
-           * ads" is a click-fraud risk worth noticing at a glance.
+           * REAL-ADS is the segment that matters: this line is preview-gated,
+           * so seeing it means a non-production build is pointed at LIVE ad
+           * units, which is a click-fraud risk rather than a cosmetic detail.
            */}
           {IS_PREVIEW && (
             <Text style={styles.version} testID="build-id">
               {[
                 OTA_TAG,
-                buildIdLabel(),
                 adsUsingTestIds() === false ? 'REAL-ADS' : null,
               ]
                 .filter(Boolean)

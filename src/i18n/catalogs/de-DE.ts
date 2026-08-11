@@ -42,6 +42,7 @@ export const DE_DE: Record<string, string> = {
   'hud.settingsA11y': 'Einstellungen öffnen',
   'hud.rosterA11y': 'Anzeigen, wer in diesem Gefäß ist',
   'hud.returnA11y': 'Zurück zum gemeinsamen Gefäß',
+  'hud.shopA11y': 'Token: {n}. Skin-Shop öffnen',
   'hud.skinsA11y': 'Skins öffnen',
 
   // ---- Vessel creation / joining ----

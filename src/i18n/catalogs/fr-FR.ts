@@ -44,6 +44,7 @@ export const FR_FR: Record<string, string> = {
   'hud.settingsA11y': 'Ouvrir les réglages',
   'hud.rosterA11y': 'Voir qui se trouve dans ce vase',
   'hud.returnA11y': 'Revenir au vase partagé',
+  'hud.shopA11y': 'Jetons : {n}. Ouvrir la boutique d’apparences',
   'hud.skinsA11y': 'Ouvrir les apparences',
 
   // ---- Vessel creation / joining ----

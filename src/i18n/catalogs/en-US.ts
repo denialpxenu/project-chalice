@@ -42,6 +42,7 @@ export const EN = {
   'hud.settingsA11y': 'Open settings',
   'hud.rosterA11y': 'Show who is in this vessel',
   'hud.returnA11y': 'Return to shared vessel',
+  'hud.shopA11y': 'Tokens: {n}. Open the skin shop',
   'hud.skinsA11y': 'Open skins',
 
   // ---- Vessel creation / joining ----

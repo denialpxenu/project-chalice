@@ -43,6 +43,7 @@ export const ID: Record<string, string> = {
   'hud.settingsA11y': 'Buka pengaturan',
   'hud.rosterA11y': 'Lihat siapa saja yang ada di bejana ini',
   'hud.returnA11y': 'Kembali ke bejana bersama',
+  'hud.shopA11y': 'Token: {n}. Buka toko skin',
   'hud.skinsA11y': 'Buka koleksi skin',
 
   // ---- Vessel creation / joining ----

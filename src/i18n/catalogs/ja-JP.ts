@@ -53,6 +53,7 @@ export const JA_JP: Record<string, string> = {
   'hud.settingsA11y': '設定を開きます',
   'hud.rosterA11y': 'この器にいる参加者を表示します',
   'hud.returnA11y': 'みんなの器に戻ります',
+  'hud.shopA11y': 'トークン: {n}。スキンショップを開きます',
   'hud.skinsA11y': 'スキン一覧を開きます',
 
   // ---- Vessel creation / joining ----

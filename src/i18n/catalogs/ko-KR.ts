@@ -46,6 +46,7 @@ export const KO_KR: Record<string, string> = {
   'hud.settingsA11y': '설정을 열어요',
   'hud.rosterA11y': '이 유리병에 누가 있는지 보여줘요',
   'hud.returnA11y': '함께 쓰는 유리병으로 돌아가요',
+  'hud.shopA11y': '토큰: {n}개. 스킨 상점을 열어요',
   'hud.skinsA11y': '스킨 화면을 열어요',
 
   // ---- Vessel creation / joining ----

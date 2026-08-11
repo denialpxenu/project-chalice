@@ -48,6 +48,7 @@ export const HI_IN: Record<string, string> = {
   'hud.settingsA11y': 'सेटिंग्स खोलें',
   'hud.rosterA11y': 'देखें कि इस पात्र में कौन-कौन है',
   'hud.returnA11y': 'साझा पात्र पर वापस जाएँ',
+  'hud.shopA11y': 'टोकन: {n}. स्किन स्टोर खोलें',
   'hud.skinsA11y': 'स्किन गैलरी खोलें',
 
   // ---- Vessel creation / joining ----

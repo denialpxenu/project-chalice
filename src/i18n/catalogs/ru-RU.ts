@@ -51,6 +51,7 @@ export const RU_RU: Record<string, string> = {
   'hud.settingsA11y': 'Открыть настройки',
   'hud.rosterA11y': 'Посмотреть, кто сейчас в этом сосуде',
   'hud.returnA11y': 'Вернуться к общему сосуду',
+  'hud.shopA11y': 'Жетоны: {n}. Открыть магазин скинов',
   'hud.skinsA11y': 'Открыть скины',
 
   // ---- Vessel creation / joining ----

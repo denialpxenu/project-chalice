@@ -49,6 +49,24 @@ export const LEVEL_PILL_PADDING_V = 14;
 export const LEVEL_VALUE_FONT_SIZE = 22;
 
 /**
+ * Token pill — the HUD balance, which OPENS THE SHOP.
+ *
+ * It began as a decorative <View> at paddingVertical: 4 around 12px text, i.e.
+ * roughly 20dp tall: less than half the floor below, and untappable anyway. Now
+ * that it is the primary route into the skin shop it must clear MIN_TOUCH_TARGET
+ * like every other control. minHeight (not height) so a 4-digit balance can grow
+ * the pill rather than clipping it.
+ */
+export const TOKEN_PILL_MIN_HEIGHT = MIN_TOUCH_TARGET;
+export const TOKEN_PILL_PADDING_H = 14;
+
+/**
+ * HUD skins button. Sized to match the token pill sitting beside it — a shorter
+ * neighbour in the same row reads as misalignment rather than hierarchy.
+ */
+export const SKINS_BTN_MIN_HEIGHT = MIN_TOUCH_TARGET;
+
+/**
  * Approximate rendered height of a text-sized control.
  * React Native line height defaults to ~1.2x font size on both platforms.
  */

@@ -47,6 +47,7 @@ export const PT_BR: Record<string, string> = {
   'hud.settingsA11y': 'Abrir as configurações',
   'hud.rosterA11y': 'Ver quem está nesta vasilha',
   'hud.returnA11y': 'Voltar para a vasilha compartilhada',
+  'hud.shopA11y': 'Fichas: {n}. Abrir a loja de aparências',
   'hud.skinsA11y': 'Abrir a galeria de aparências',
 
   // ---- Vessel creation / joining ----

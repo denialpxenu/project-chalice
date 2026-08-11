@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { StyleSheet, View, Text, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChaliceScene } from '../src/render/ChaliceScene';
@@ -10,6 +10,8 @@ import { play as playSound } from '../src/audio/sound';
 import { IS_PREVIEW } from '../src/config/variant';
 import { PinchZoomArea, clampZoom } from '../src/render/PinchZoomArea';
 import { VesselRoster } from '../src/components/VesselRoster';
+import { SkinShop } from '../src/components/SkinShop';
+import { loadOwnerToken } from '../src/net/worldMembership';
 import { GuessPicker } from '../src/components/GuessPicker';
 import { GuessRevealSheet } from '../src/components/GuessRevealSheet';
 import { AdOfferSheet } from '../src/components/AdOfferSheet';
@@ -27,6 +29,9 @@ import {
   LEVEL_PILL_PADDING_H,
   LEVEL_PILL_PADDING_V,
   LEVEL_VALUE_FONT_SIZE,
+  TOKEN_PILL_MIN_HEIGHT,
+  TOKEN_PILL_PADDING_H,
+  SKINS_BTN_MIN_HEIGHT,
 } from '../src/ui/touchTargets';
 import {
   shouldOfferAd,
@@ -48,12 +53,13 @@ import {
   fetchGuessResult,
   fetchTokenBalance,
   fetchAdQuota,
+  fetchWorldInfo,
   type GuessOptions,
   type GuessReveal,
 } from '../src/net/vesselClient';
 
 // Version line for OTA verification — shown in HUD.
-const OTA_TAG = 'v0.30.0+ssvproof';
+const OTA_TAG = 'v0.31.0+hudshop';
 
 // Zoom is a MULTIPLIER on the auto-fit distance, not an absolute distance, so
 // framing stays correct as the vessel grows each level.
@@ -65,6 +71,16 @@ export default function GameScreen() {
   const [gameStarted, setGameStarted] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [rosterOpen, setRosterOpen] = useState(false);
+  const [shopOpen, setShopOpen] = useState(false);
+  /**
+   * Owner token for the CURRENT world, resolved lazily when the shop opens.
+   *
+   * select_world_skin is owner-token gated server-side, so a shop opened without
+   * it renders every WEAR as a silent failure. VesselRoster resolved this via
+   * loadOwnerToken(info.shareCode) after world_info; the HUD path must do the
+   * same or the promoted button is a downgrade.
+   */
+  const [shopOwnerToken, setShopOwnerToken] = useState<string | null>(null);
   /** Bucket ladder for the current level; null when not guessable or offline. */
   const [guessOptions, setGuessOptions] = useState<GuessOptions | null>(null);
   /** Levels the player chose to skip guessing on, so they are not re-prompted. */
@@ -229,6 +245,30 @@ export default function GameScreen() {
   }, [gameStarted, reveal]);
 
   /**
+   * Open the skin shop from the HUD.
+   *
+   * Resolves the owner token FIRST but opens regardless of the result: browsing
+   * and buying need no token (purchase_skin is authenticated by the session), and
+   * only WEAR is owner-gated. Refusing to open for a visitor would hide the whole
+   * catalogue from anyone who joined someone else's world.
+   */
+  const openShop = useCallback(async () => {
+    setShopOpen(true);
+    const info = await fetchWorldInfo(worldId);
+    setShopOwnerToken(info ? await loadOwnerToken(info.shareCode) : null);
+  }, [worldId]);
+
+  /**
+   * Refresh the balance when the shop closes: a purchase debits server-side, so
+   * the HUD pill would otherwise keep showing the pre-purchase number and read
+   * as "my tokens were not spent".
+   */
+  const closeShop = useCallback(() => {
+    setShopOpen(false);
+    void fetchTokenBalance().then(setTokens);
+  }, []);
+
+  /**
    * ADS AVAILABILITY IS NO LONGER PROBED DURING GAMEPLAY AT ALL.
    *
    * ============================================================================
@@ -318,7 +358,8 @@ export default function GameScreen() {
     level,
     declinedLevels: declinedAdLevels,
     watchedLevels: watchedAdLevels,
-    otherModalVisible: guessVisible || rosterOpen || settingsOpen || reveal !== null,
+    otherModalVisible:
+      guessVisible || rosterOpen || settingsOpen || shopOpen || reveal !== null,
     gate: {
       /**
        * The BUILD-TIME flag, not a runtime probe.
@@ -493,12 +534,35 @@ export default function GameScreen() {
         <Text style={styles.title}>{t('brand.name')}</Text>
         <View style={styles.topRight} pointerEvents="auto">
           {/* Balance is omitted entirely when unknown (offline / no session)
-              rather than shown as 0 — a false zero looks like tokens were lost. */}
+              rather than shown as 0 — a false zero looks like tokens were lost.
+              It is also the PRIMARY route into the skin shop: a displayed
+              balance invites a tap, and this used to be an inert <View> that
+              silently ignored one. Ledger evidence for how badly that hid the
+              economy: owned=3, tokens_spent=0 — every entitlement was a free
+              auto-claimed seed and no skin had ever been bought. */}
           {tokens !== null && (
-            <View style={styles.tokenPill} testID="token-pill">
+            <TouchableOpacity
+              style={styles.tokenPill}
+              onPress={() => void openShop()}
+              accessibilityLabel={t('hud.shopA11y', { n: tokens })}
+              testID="token-pill"
+            >
               <Text style={styles.tokenText}>◈ {tokens}</Text>
-            </View>
+            </TouchableOpacity>
           )}
+          {/* SKINS, promoted out of the vessel roster.
+              It previously lived two taps deep inside "who contributed to this
+              vessel", which is discoverability debt rather than hierarchy — and
+              `hud.skinsA11y` already existed, unused, in all ten catalogs,
+              which suggests a HUD-level entry point was the original intent. */}
+          <TouchableOpacity
+            style={styles.skinsBtn}
+            onPress={() => void openShop()}
+            accessibilityLabel={t('hud.skinsA11y')}
+            testID="skins-btn"
+          >
+            <Text style={styles.skinsBtnText}>{t('skins.title')}</Text>
+          </TouchableOpacity>
           {/* Version string is developer scaffolding — preview builds only. */}
           {/**
            * OTA tag plus the ad-id state.
@@ -642,6 +706,13 @@ export default function GameScreen() {
         worldId={worldId}
       />
 
+      <SkinShop
+        visible={shopOpen}
+        onClose={closeShop}
+        worldId={worldId}
+        ownerToken={shopOwnerToken}
+      />
+
       {/*
         Guess picker. Mounted last so it overlays the HUD, and gated on
         shouldPromptGuess so it never appears for level 1, an already-placed
@@ -756,8 +827,27 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(217,131,36,0.6)',
     borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingHorizontal: TOKEN_PILL_PADDING_H,
+    // minHeight, not height: a 4-digit balance must grow the pill, not clip.
+    minHeight: TOKEN_PILL_MIN_HEIGHT,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  skinsBtn: {
+    backgroundColor: 'rgba(15,23,42,0.85)',
+    borderWidth: 1,
+    borderColor: 'rgba(148,163,184,0.4)',
+    borderRadius: 999,
+    paddingHorizontal: TOKEN_PILL_PADDING_H,
+    minHeight: SKINS_BTN_MIN_HEIGHT,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  skinsBtnText: {
+    color: '#E2E8F0',
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 1,
   },
   tokenText: {
     color: '#E3C08D',

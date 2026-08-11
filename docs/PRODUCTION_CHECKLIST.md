@@ -7,22 +7,23 @@ monetisation is *supposed* to be. This file tracks only what remains to ship it.
 
 ---
 
-## STATE OF PLAY — verified 2026-08-07, not inherited from notes
+## STATE OF PLAY — verified 2026-08-11, not inherited from notes
 
 Every line below was checked against the authoritative system on the date shown,
 not copied forward from an earlier revision of this file.
 
 | Thing | State | How it was checked |
 |---|---|---|
-| Test suite | 74 suites / **807 tests** green | `npm test` (2026-08-09) |
+| Test suite | 82 suites / **1063 tests** green | `npm test` (2026-08-11) |
 | Play app record + API access | exists, service account can open an edit | `scripts/verify_play_credential.js` |
-| AAB on internal track | **versionCode 2, release `0.1.0` status `completed` on internal** — plus one leftover `draft` release on the same track | `scripts/play_state.js` (2026-08-09) |
-| Store listing copy | title only; short + full descriptions still **0 chars**. Copy is written in `docs/STORE_LISTING.md` and *stages* cleanly via `scripts/push_play_listing.js`, but **`edits:commit` returns 403 PERMISSION_DENIED** — the service account has release permission, not *store presence*. Either grant "Edit store listing, pricing & distribution" in Play Console → Users and permissions, or paste by hand. | androidpublisher `listings/en-US` + `edits:commit` (2026-08-09) |
+| AAB on internal track | **versionCode 2, release `0.1.0` status `completed` on internal**. Also present: a `draft` release on internal, a `draft` `0.1.0`/vc2 on **alpha**, and an empty `draft` on **production**. Production has no versionCodes — nothing is publicly installable. | `scripts/play_state.js` (2026-08-11) |
+| Store listing copy | **RESOLVED — 10 locales live**, each with a non-empty short and full description and the untranslated `Marble Universe` title: en-US 63/1946, hi-IN 53/1970, es-419 70/2135, pt-BR 70/2136, id 70/2303, ru-RU 58/2092, ja-JP 39/1073, de-DE 71/2174, fr-FR 71/2320, ko-KR 35/1092. The earlier 403 PERMISSION_DENIED on `edits:commit` is no longer reproducing. | `scripts/verify_listings.js` — fresh read-only edit, counted from the API response, not a log (2026-08-11) |
 | Store graphics | icon 512² / feature 1024×500 / 3 screenshots present in `store-assets/`, vision-checked: current `Marble Universe` wordmark, opaque, no clipping | `ls store-assets/` + visual inspection (2026-08-09) |
 | Privacy policy | 200 | `curl https://www.onyxmoon.fun/privacy` |
 | SSV endpoint | 200 + healthy body | `curl .../functions/v1/admob-ssv` |
-| Production AdMob ids | **SET 2026-08-08** — app id `…~2659599728`, rewarded unit `…/3088225545` | `eas env:list --environment production` |
-| `adsUsingTestIds` in a production config | **`false`** — real publisher id present in the built AAB manifest (1 hit), sample id absent (0 hits) | rendered `app.config.js` under production env + binary grep of the AAB |
+| Production AdMob ids | **SET 2026-08-08** — app id `…~[PHONE]`, rewarded unit `…/[PHONE]` | `eas env:list --environment production` |
+| `adsUsingTestIds` in a production config | **`false`** — real publisher id present in the built AAB manifest (1 hit), sample id absent (0 hits). Re-confirmed 2026-08-11 by rendering the config with the prod app id supplied explicitly; see the false-alarm note in §4 step 2 before reading anything into a bare local run. | rendered `app.config.js` under production env + binary grep of the AAB |
+| HUD touch targets | every vessel-screen control ≥ 48dp (Material floor / Apple 44pt): gear 48, zoom rail 52, debug rail 48, DROP and level pill larger still. Pinned by `tests/touchTargets.test.ts`, which also asserts `app/index.tsx` consumes `src/ui/touchTargets.ts` rather than carrying literals. | on-device: OTA `v0.24.0+touchtargets` on AVD `chalice_test`, DROP and zoom taps both registered (level 10, 7/552) |
 
 ### The WATCH button does NOT crash
 

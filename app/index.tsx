@@ -17,7 +17,20 @@ import { useSkinStore } from '../src/skins/skinStore';
 import { shouldPromptGuess, shouldShowReveal } from '../src/game/guessFlow';
 import { hudFillText, spawnSubLabel } from '../src/game/hudText';
 import {
+  GEAR_BTN_SIZE,
+  ICON_BTN_SIZE,
+  SMALL_BTN_SIZE,
+  SPAWN_BTN_PADDING_H,
+  SPAWN_BTN_PADDING_V,
+  SPAWN_BTN_FONT_SIZE,
+  SPAWN_SUB_LABEL_FONT_SIZE,
+  LEVEL_PILL_PADDING_H,
+  LEVEL_PILL_PADDING_V,
+  LEVEL_VALUE_FONT_SIZE,
+} from '../src/ui/touchTargets';
+import {
   shouldOfferAd,
+  adOfferSuppression,
   isAdOfferLevel,
   recordDecline,
   recordWatched,
@@ -40,7 +53,7 @@ import {
 } from '../src/net/vesselClient';
 
 // Version line for OTA verification — shown in HUD.
-const OTA_TAG = 'v0.23.0+nosuffix';
+const OTA_TAG = 'v0.24.0+touchtargets';
 
 // Zoom is a MULTIPLIER on the auto-fit distance, not an absolute distance, so
 // framing stays correct as the vessel grows each level.
@@ -301,7 +314,7 @@ export default function GameScreen() {
     marbleCount: fill.online ? fill.current : null,
   });
 
-  const adOfferVisible = shouldOfferAd({
+  const adOfferInput = {
     level,
     declinedLevels: declinedAdLevels,
     watchedLevels: watchedAdLevels,
@@ -349,7 +362,26 @@ export default function GameScreen() {
               count: Math.max(0, MAX_ADS_PER_DAY - adQuotaRemaining),
             },
     },
-  });
+  };
+
+  const adOfferVisible = shouldOfferAd(adOfferInput);
+
+  /**
+   * DIAGNOSTIC: name the blocker instead of leaving it to be inferred.
+   *
+   * `adOfferSuppression()` already computes a precise reason and the boolean
+   * wrapper threw it away, so a sheet that fails to appear was indistinguishable
+   * from a broken ad path — which cost a long on-device investigation. Logging
+   * it turns "the sheet never showed" into a named cause on a single logcat line.
+   *
+   * Gated to non-production so it cannot add noise to a shipped build.
+   */
+  if (IS_PREVIEW) {
+    const reason = adOfferSuppression(adOfferInput);
+    if (reason !== null) {
+      console.warn(`[ads] offer suppressed at level ${level}: ${reason}`);
+    }
+  }
 
   /**
    * Run one view. NEVER throws — `watchRewardedAd` resolves a typed outcome for
@@ -735,16 +767,16 @@ const styles = StyleSheet.create({
   },
   topRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   gearBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: GEAR_BTN_SIZE,
+    height: GEAR_BTN_SIZE,
+    borderRadius: GEAR_BTN_SIZE / 2,
     backgroundColor: 'rgba(15,23,42,0.85)',
     borderWidth: 1,
     borderColor: 'rgba(148,163,184,0.4)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  gearBtnText: { color: '#E2E8F0', fontSize: 17 },
+  gearBtnText: { color: '#E2E8F0', fontSize: 21 },
   zoomRail: {
     position: 'absolute',
     right: 16,
@@ -763,17 +795,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: 'rgba(15,23,42,0.85)',
     borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingHorizontal: LEVEL_PILL_PADDING_H,
+    paddingVertical: LEVEL_PILL_PADDING_V,
   },
   levelLabel: { color: '#94A3B8', fontSize: 10, fontWeight: '800', marginRight: 6, letterSpacing: 1 },
-  levelValue: { color: '#F8FAFC', fontSize: 20, fontWeight: '900', marginRight: 6 },
+  levelValue: { color: '#F8FAFC', fontSize: LEVEL_VALUE_FONT_SIZE, fontWeight: '900', marginRight: 6 },
   levelTarget: { color: '#64748B', fontSize: 12, fontVariant: ['tabular-nums'] },
   spawnBtn: {
     backgroundColor: '#22D3EE',
     borderRadius: 999,
-    paddingHorizontal: 32,
-    paddingVertical: 14,
+    paddingHorizontal: SPAWN_BTN_PADDING_H,
+    paddingVertical: SPAWN_BTN_PADDING_V,
     shadowColor: '#22D3EE',
     shadowOpacity: 0.5,
     shadowRadius: 12,
@@ -781,11 +813,17 @@ const styles = StyleSheet.create({
     elevation: 8,
     alignItems: 'center',
   },
-  spawnBtnText: { color: '#0B1220', fontSize: 16, fontWeight: '900', letterSpacing: 3 },
-  spawnSubLabel: { color: '#0B1220', fontSize: 9, fontWeight: '700', marginTop: 2, opacity: 0.6 },
+  spawnBtnText: { color: '#0B1220', fontSize: SPAWN_BTN_FONT_SIZE, fontWeight: '900', letterSpacing: 3 },
+  spawnSubLabel: {
+    color: '#0B1220',
+    fontSize: SPAWN_SUB_LABEL_FONT_SIZE,
+    fontWeight: '700',
+    marginTop: 2,
+    opacity: 0.6,
+  },
   smallBtn: {
-    width: 40,
-    height: 40,
+    width: SMALL_BTN_SIZE,
+    height: SMALL_BTN_SIZE,
     borderRadius: 12,
     backgroundColor: 'rgba(34,211,238,0.18)',
     alignItems: 'center',
@@ -793,10 +831,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#22D3EE',
   },
-  smallBtnText: { color: '#22D3EE', fontSize: 20, fontWeight: '900' },
+  smallBtnText: { color: '#22D3EE', fontSize: 22, fontWeight: '900' },
   iconBtn: {
-    width: 44,
-    height: 44,
+    width: ICON_BTN_SIZE,
+    height: ICON_BTN_SIZE,
     borderRadius: 12,
     backgroundColor: 'rgba(15,23,42,0.85)',
     borderWidth: 1,
@@ -804,7 +842,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  iconBtnText: { color: '#F8FAFC', fontSize: 22, fontWeight: '900' },
+  iconBtnText: { color: '#F8FAFC', fontSize: 26, fontWeight: '900' },
   fullBanner: {
     position: 'absolute',
     top: '40%',

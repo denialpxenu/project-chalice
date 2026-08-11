@@ -365,6 +365,15 @@ eas submit --platform android --profile production   # -> internal track, draft
 2. Confirm `extra.adsUsingTestIds === false` in the production config:
    `EXPO_PUBLIC_APP_VARIANT=production npx expo config --type introspect | grep adsUsingTestIds`
    A production build reporting `true` is serving unpaid test ads.
+
+   **TRAP (hit 2026-08-11):** run bare in a local shell this prints `true`, and
+   that is a FALSE ALARM, not a misconfiguration. `adsUsingTestIds` is derived
+   from `EXPO_PUBLIC_ADMOB_ANDROID_APP_ID`, which lives in EAS env
+   (`npx eas-cli env:list --environment production`) and is NOT in a local
+   `.env` — so `expo config` falls back to the test app id. EAS Build injects
+   the real value. To check meaningfully, pass the id in explicitly:
+   `EXPO_PUBLIC_APP_VARIANT=production EXPO_PUBLIC_ADMOB_ANDROID_APP_ID='<prod id>' npx expo config --type introspect | grep adsUsingTestIds`
+   Also note `eas` is not on PATH in this WSL environment — use `npx eas-cli`.
 3. Install the AAB/APK and confirm **create vessel works** — that is the
    `expo-crypto` regression check, and it is invisible to the test suite
    because Jest mocks the native module.

@@ -204,9 +204,46 @@ npx eas-cli env:create --environment preview \
 npx eas-cli update --branch preview --message "register test device"
 ```
 
-Verify the id actually made it into the pushed bundle rather than trusting the
-push output — grep the local bundle Metro produced, or confirm the
-`TEST DEVICE MODE: ON` line on device.
+**Use the script — it does all of this and verifies the result:**
+
+```bash
+./scripts/register_test_device.sh 0050FE428D2BB813400332BED59550D2
+```
+
+### ⚠️ `--clear-cache` is MANDATORY on the update, not defensive
+
+Hit 2026-08-11. A push **without** it printed `✔ Published!` over a bundle that
+did not contain the id at all — while the Supabase values from the *same* `.env`
+were present, which is what makes it so convincing.
+
+Cause: the id is inlined by `babel-preset-expo`'s inline-env-vars plugin, and
+**Metro's transform cache keys on file contents, not on the environment.**
+`testDevices.ts` had not changed, so the cached transform — produced when the
+variable was still unset, with `undefined` baked in — was reused.
+
+This is the worst failure mode available here: the push self-reports success, the
+device stays silently unregistered, and on a real-unit build the next watch is a
+**live, billable impression**.
+
+Proof, with the Supabase URL as a control:
+
+```bash
+npx expo export --platform android --output-dir /tmp/x           # no --clear
+grep -ac 0050FE428D2BB813400332BED59550D2 /tmp/x/_expo/static/js/android/*.hbc  # 0  ABSENT
+grep -ac frtedkwjcdmlsukxstrv            /tmp/x/_expo/static/js/android/*.hbc  # >0 PRESENT
+
+npx expo export --platform android --clear --output-dir /tmp/y   # cleared
+grep -ac 0050FE428D2BB813400332BED59550D2 /tmp/y/_expo/static/js/android/*.hbc  # >0 PRESENT
+```
+
+**Never trust `Published!` for an env-var change.** Grep the compiled `.hbc` for
+the literal value, and keep a known-good value from the same `.env` as a control
+so you can tell "cache stale" (id absent, control present) from ".env not read at
+all" (both absent). Step 5 of the script automates exactly this.
+
+Note the bundle is Hermes bytecode (`.hbc`), but string literals survive intact,
+so a plain `grep -a` works. `find -name '*.js'` finds nothing — don't read that
+as a missing bundle.
 
 Bump `OTA_TAG` in `app/index.tsx` for each push so the in-app credits show which
 bundle is loaded.

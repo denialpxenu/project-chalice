@@ -55,6 +55,10 @@ store-assets/
 .env
 .env.local
 .env.*.local
+# Backup written by scripts/register_test_device.sh. Contains the same
+# credentials as .env, so it MUST be ignored too — .env* is not covered by the
+# `.env*.local` pattern above.
+.env.bak
 
 # Google Play service-account key, referenced by eas.json submit.production
 # (serviceAccountKeyPath). It authorises uploads to the Play track for this app;

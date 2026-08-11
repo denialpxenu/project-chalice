@@ -2,6 +2,31 @@
 
 **Read this before tapping WATCH on any internal/closed-testing build.**
 
+## ⚠️ EXPO GO CANNOT DO ANY OF THIS
+
+`react-native-google-mobile-ads` is a **native module**. It does not exist in
+Expo Go, so in Expo Go:
+
+- `isAdsAvailable()` is `false` — by design, not an error;
+- `applyTestDeviceConfig()` cannot reach the SDK;
+- **no ad request is ever built**, therefore Google's
+  `I/Ads: This request is sent from a test device.` line **can never appear**.
+
+Reported 2026-08-11: `logcat | grep -aE "TEST DEVICE MODE|This request is sent
+from a test device"` returned nothing from Expo Go on a Pixel 9. That is the
+expected result there, and no amount of env-var or OTA work changes it.
+
+| Build | Ads module present? | Can register a test device? |
+|---|---|---|
+| Expo Go | **No** | **No — not testable at all** |
+| `development` dev-client build | Yes | Yes |
+| `preview` internal APK | Yes | Yes |
+| `production` AAB (internal track) | Yes | Yes — and mandatory, ids are real |
+
+The module now says so on the device. Since 2026-08-11 every exit path logs a
+`TEST DEVICE MODE:` line naming the cause, so an empty grep means the app never
+reached the code — check the app is actually running your bundle first.
+
 ## Why this exists (the important part)
 
 The internal testing build carries **real ad unit ids by design** — that is what
@@ -68,7 +93,7 @@ one, and a stale id fails silently as **live ads**.
 cd ~/Projects/project-chalice
 
 # Preview / internal testing:
-eas env:create --environment preview \
+npx eas-cli env:create --environment preview \
   --name EXPO_PUBLIC_ADMOB_TEST_DEVICE_IDS \
   --value 33BE2250B43518CCDA7DE426D04EE231 \
   --visibility plaintext
@@ -76,8 +101,17 @@ eas env:create --environment preview \
 # Multiple devices: comma-separated, no spaces required.
 #   --value 33BE...E231,A1B2...8F90
 
-eas env:list --environment preview | grep ADMOB
+npx eas-cli env:list --environment preview | grep ADMOB
 ```
+
+**As of 2026-08-11 this variable is NOT SET in any EAS environment.** `preview`
+holds only the two Supabase vars; `production` holds the AdMob app id, rewarded
+unit and one device id. Verify with the `env:list` above before assuming a build
+is registered — an unset value is silent apart from the `TEST DEVICE MODE: OFF`
+log line.
+
+`eas` is frequently not on PATH in this WSL environment. `npx eas-cli` always
+works; a bare `eas` gives `command not found`, which reads as a broken install.
 
 Do **not** put this in a local `.env`: EAS builds from the git archive and `.env`
 is gitignored, so a local value silently yields a build with no registration.
@@ -120,7 +154,7 @@ EXPO_PUBLIC_APP_VARIANT=production npx expo config --type introspect \
 "$ADB" logcat -c && "$ADB" logcat | grep -aE "TEST DEVICE MODE|This request is sent from a test device"
 ```
 
-Two lines confirm it:
+On a **dev-client / internal build** two lines confirm it:
 
 - `[ads] TEST DEVICE MODE: 1 id(s) registered — ads will not bill` — our own
   module, from `applyTestDeviceConfig()`.
@@ -129,6 +163,26 @@ Two lines confirm it:
 
 If the second line is absent, **stop**. The device is not registered and the
 next watch is a live impression.
+
+### Reading an EMPTY grep result
+
+Silence used to be ambiguous, and that ambiguity is what made this hard to debug.
+It no longer is: `applyTestDeviceConfig()` logs a `TEST DEVICE MODE:` line on
+**every** path. So work through this in order:
+
+| What you see | Meaning | Fix |
+|---|---|---|
+| `TEST DEVICE MODE: ON — n id(s) registered` | our half worked | now wait for Google's line on the next request |
+| `TEST DEVICE MODE: OFF — no ids configured` | env var unset in this bundle | step 2, then rebuild/re-push |
+| `TEST DEVICE MODE: OFF — the native ads module is absent` | **Expo Go or a pre-ads binary** | not fixable by env vars; use a dev-client or internal build |
+| `TEST DEVICE MODE: OFF — EXPO_PUBLIC_ADS_ENABLED=false` | kill switch on | flip it in `.env` and re-push |
+| **nothing at all** | the code never ran | the ad path was never reached — `applyTestDeviceConfig()` runs inside `watchRewardedAd()`, so it needs an actual WATCH tap at an offer level (≥2). Also confirm the device is running your bundle (`OTA_TAG` in the HUD) and that `-a` is on your grep, since RN logs are binary-ish. |
+
+Note the last row: **reaching the vessel screen is not enough.** Nothing calls
+`applyTestDeviceConfig()` until the ad flow starts, by design (the module is
+lazily required to avoid the grey-screen crash class — see
+`src/ads/adsEnabled.ts`). A grep started at launch and never followed by a WATCH
+tap will always be empty.
 
 ### 5. Watch for a malformed-id warning
 

@@ -123,25 +123,84 @@ let applied = false;
  */
 export const applyTestDeviceConfig = async (): Promise<string[]> => {
   const ids = testDeviceIds();
-  if (ids.length === 0) return [];
+  if (applied) return ids;
+
+  /**
+   * EVERY EXIT PATH MUST EXPLAIN ITSELF.
+   *
+   * These used to be bare `return []`. An operator following
+   * docs/TEST_DEVICE_SETUP.md greps logcat for `TEST DEVICE MODE` and gets
+   * NOTHING — which is indistinguishable from a device that is registered and
+   * working. On a build carrying real ad unit ids, that silence means live,
+   * billable impressions, i.e. the precise fraud outcome this module exists to
+   * prevent. Reported 2026-08-11 after exactly this dead-end grep.
+   *
+   * Every message below deliberately contains the literal `TEST DEVICE MODE`
+   * so it is caught by the SAME logcat filter the runbook prescribes. A
+   * diagnostic the debugger's grep does not match is not a diagnostic.
+   * Pinned by tests/testDeviceDiagnostics.test.ts.
+   */
+  if (ids.length === 0) {
+    console.warn(
+      '[ads] TEST DEVICE MODE: OFF — no ids configured. ' +
+        'EXPO_PUBLIC_ADMOB_TEST_DEVICE_IDS is unset or empty in this bundle. ' +
+        'On a build with real ad unit ids THIS DEVICE WILL RECEIVE LIVE, ' +
+        'BILLABLE ADS. Set it per docs/TEST_DEVICE_SETUP.md (EAS env, not ' +
+        '.env — .env is gitignored and not read by eas update).',
+    );
+    applied = true;
+    return [];
+  }
   // Honour the master kill switch before any require(), same contract as every
   // other loader in src/ads.
-  if (!adsModuleAllowed()) return [];
-  if (applied) return ids;
+  if (!adsModuleAllowed()) {
+    console.warn(
+      '[ads] TEST DEVICE MODE: OFF — EXPO_PUBLIC_ADS_ENABLED=false, so the ' +
+        'ads module is never required and no request is built. No ad can ' +
+        'serve, live or test. This is the kill switch, not a failure.',
+    );
+    applied = true;
+    return [];
+  }
 
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const m = require('react-native-google-mobile-ads') as RequestConfigModuleLike;
     const factory = m?.default;
-    if (typeof factory !== 'function') return [];
+    if (typeof factory !== 'function') {
+      /**
+       * The Expo Go case, and the OTA-onto-a-pre-ads-binary case. Worth its own
+       * message because it is NOT fixable by setting an env var — it needs a
+       * dev-client or internal build. An operator told only "not registered"
+       * will keep re-pushing OTAs that cannot possibly work.
+       */
+      console.warn(
+        '[ads] TEST DEVICE MODE: OFF — the native ads module is absent from ' +
+          'this binary (Expo Go, or an OTA landed on a pre-ads build). ' +
+          'No ad request can be built here at all, so Google\'s "This request ' +
+          'is sent from a test device." line will NEVER appear. Use a ' +
+          'development-client or internal build to exercise the ad path.',
+      );
+      applied = true;
+      return [];
+    }
     const inst = factory();
     if (typeof inst?.setRequestConfiguration !== 'function') {
-      console.warn('[ads] setRequestConfiguration unavailable; test devices NOT registered');
+      console.warn(
+        '[ads] TEST DEVICE MODE: OFF — setRequestConfiguration unavailable on ' +
+          'this SDK version; test devices NOT registered. LIVE ADS WILL SERVE.',
+      );
+      applied = true;
       return [];
     }
     await inst.setRequestConfiguration({ testDeviceIdentifiers: ids });
     applied = true;
-    console.warn(`[ads] TEST DEVICE MODE: ${ids.length} id(s) registered — ads will not bill`);
+    console.warn(
+      `[ads] TEST DEVICE MODE: ON — ${ids.length} id(s) registered ` +
+        `(${ids.map((i) => i.slice(0, 6)).join(',')}) — ads will not bill. ` +
+        'Still confirm Google\'s own "This request is sent from a test ' +
+        'device." line on the next request; ours is only our own belief.',
+    );
     return ids;
   } catch (e) {
     /**
@@ -150,7 +209,12 @@ export const applyTestDeviceConfig = async (): Promise<string[]> => {
      * which is a fraud risk rather than a crash risk. The warning is the
      * mitigation.
      */
-    console.warn('[ads] could not register test devices; LIVE ADS WILL SERVE:', e);
+    console.warn(
+      '[ads] TEST DEVICE MODE: OFF — could not register test devices; ' +
+        'LIVE ADS WILL SERVE:',
+      e,
+    );
+    applied = true;
     return [];
   }
 };

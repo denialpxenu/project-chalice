@@ -33,8 +33,22 @@ deadline=$(( $(date +%s) + MAX_MIN * 60 ))
 status=""
 url=""
 while [ "$(date +%s)" -lt "$deadline" ]; do
-  # --non-interactive is REQUIRED on build:view or it tries to prompt and hangs.
-  json="$(npx eas-cli build:view "$BUILD_ID" --json --non-interactive 2>/dev/null || true)"
+  #
+  # USE build:list, NOT build:view.
+  #
+  # `build:view` REJECTS --non-interactive ("Nonexistent flag") on eas-cli 21.x,
+  # and without it the command prompts. Piping stderr to /dev/null then hid the
+  # error, so the poll loop span silently for 40 minutes reporting
+  # "status=unknown" and never noticed the build had finished. Fixed 2026-08-11.
+  #
+  # build:list --json --non-interactive is valid and returns the same fields.
+  json="$(npx eas-cli build:list --platform android --limit 20 --json --non-interactive 2>/dev/null \
+          | python3 -c 'import sys,json;
+bid=sys.argv[1]
+try: rows=json.load(sys.stdin)
+except Exception: sys.exit(0)
+m=[r for r in rows if r.get("id")==bid]
+print(json.dumps(m[0]) if m else "")' "$BUILD_ID" 2>/dev/null || true)"
   if [ -n "$json" ]; then
     status="$(printf '%s' "$json" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("status",""))' 2>/dev/null || true)"
     url="$(printf '%s' "$json" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("artifacts",{}).get("applicationArchiveUrl") or "")' 2>/dev/null || true)"
@@ -68,7 +82,23 @@ for n in z.namelist():
     if n.endswith(('.bundle', '.dex', '.xml')) or 'manifest' in n.lower():
         try: blob += z.read(n)
         except Exception: pass
-text = blob.decode('latin1', errors='ignore')
+
+#
+# DECODE IN BOTH ENCODINGS. A single-encoding grep produces FALSE "MISSING".
+#
+# Two independent traps, both hit on 2026-08-11 and both reported as a broken
+# build before being traced to the verifier:
+#
+#  1. Hermes puts a string literal in the UTF-16 table if it contains ANY
+#     non-ASCII codepoint. Our ad diagnostics contain an em-dash, so every one
+#     of them was invisible to a latin1 grep while being perfectly present.
+#  2. AAB/APK AndroidManifest strings are UTF-16 too, so ad ids and permissions
+#     vanish from an ASCII scan.
+#
+# Both directions produced a confident wrong answer, and the wrong answer here
+# is expensive: "the test-device id is missing" sends you to rebuild a build
+# that was already correct.
+text = blob.decode('latin1', errors='ignore') + '\x00' + blob.decode('utf-16-le', errors='ignore')
 
 tags = sorted(set(re.findall(r'v\d+\.\d+\.\d+\+[a-z]+', text)))
 print("OTA tag(s) in artifact:", tags or "none")

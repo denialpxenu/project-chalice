@@ -35,6 +35,7 @@
  */
 
 import { adsModuleAllowed } from './adsEnabled';
+import { classifyConsentFailure } from './consentDiagnostics';
 
 type ConsentInfoLike = {
   isConsentFormAvailable?: boolean;
@@ -220,7 +221,17 @@ export const ensureConsent = async (opts?: {
 
     return interpret(info);
   } catch (e) {
-    // Fail closed: no ads this session rather than unconsented personalised ads.
+    /**
+     * Fail closed: no ads this session rather than unconsented personalised ads.
+     *
+     * Classified before logging so the line names its own cause. The bare
+     * message here is actively misleading in the most common case: a missing
+     * AdMob privacy message echoes the app id, which reads like an id mismatch
+     * and sends the reader off to verify a correct build instead of the account.
+     */
+    const failure = classifyConsentFailure(e);
+    console.warn(failure.summary);
+    console.warn(`[ads] consent remedy: ${failure.remedy}`);
     console.warn('[ads] consent request failed, ads disabled:', e);
     return CONSENT_DENIED;
   }

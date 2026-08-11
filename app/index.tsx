@@ -53,7 +53,7 @@ import {
 } from '../src/net/vesselClient';
 
 // Version line for OTA verification — shown in HUD.
-const OTA_TAG = 'v0.28.0+testdev3';
+const OTA_TAG = 'v0.29.0+adlifecycle';
 
 // Zoom is a MULTIPLIER on the auto-fit distance, not an absolute distance, so
 // framing stays correct as the vessel grows each level.

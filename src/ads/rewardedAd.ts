@@ -36,6 +36,7 @@
  */
 
 import { AD_REWARD_TOKENS } from './adPolicy';
+import { adLifecycleLine } from './adLifecycle';
 import { adsModuleAllowed } from './adsEnabled';
 
 /**
@@ -273,6 +274,14 @@ export const showRewarded = (opts?: {
       if (opts?.ssvUserId && typeof ad.setServerSideVerificationOptions === 'function') {
         try {
           ad.setServerSideVerificationOptions({ userId: opts.ssvUserId });
+          /**
+           * Logged because its ABSENCE is the diagnosis. With grants stuck at
+           * zero, ssv=true here proves the nonce reached the ad request and
+           * moves the fault to AdMob/the callback; without it the fault is here.
+           */
+          console.warn(
+            adLifecycleLine('SSV_ATTACHED', { ssv: true, nonce: opts.ssvUserId }),
+          );
         } catch (e) {
           // Non-fatal for the VIEW, but it means no reward will land. Loud,
           // because the symptom otherwise looks like an SSV/backend fault.
@@ -284,6 +293,7 @@ export const showRewarded = (opts?: {
 
       cleanups.push(
         ad.addAdEventListener(RewardedAdEventType.LOADED, () => {
+          console.warn(adLifecycleLine('LOADED'));
           try {
             void ad.show();
           } catch (e) {
@@ -295,6 +305,13 @@ export const showRewarded = (opts?: {
 
       cleanups.push(
         ad.addAdEventListener(RewardedAdEventType.EARNED_REWARD, () => {
+          /**
+           * THE load-bearing diagnostic. This event firing means Google
+           * registered a completed view, which is the precondition for an SSV
+           * callback. Silence here previously made a working listener
+           * indistinguishable from a broken one.
+           */
+          console.warn(adLifecycleLine('EARNED_REWARD', { amount: AD_REWARD_TOKENS }));
           // Record, do NOT settle: settling here would tear down the CLOSED
           // listener while the ad is still on screen.
           earned = true;
@@ -303,6 +320,7 @@ export const showRewarded = (opts?: {
 
       cleanups.push(
         ad.addAdEventListener(AdEventType.CLOSED, () => {
+          console.warn(adLifecycleLine('CLOSED', { earned }));
           finish(
             earned
               ? { ok: true, earned: true, amount: AD_REWARD_TOKENS }

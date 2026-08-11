@@ -106,6 +106,48 @@ fails if `fill.required` is ever interpolated into the HUD directly again.
 
 ## Queued
 
+### B3. Zoom buttons snap the camera back to the default angle — QUEUED 2026-08-11
+
+**Reported 2026-08-11 (device).** "Zoom buttons reset POV to a different camera
+angle instead of staying put."
+
+**Repro:** orbit-drag the scene to any angle, then tap `+` or `−` on the zoom rail.
+The camera jumps back to the default three-quarter view. Pinch-to-zoom has the
+same defect — it shares the `zoom` state.
+
+**Mechanism (read, not guessed).** Two components both own the camera transform
+and fight:
+
+- `src/render/ChaliceScene.tsx` `AutoFitCamera` has `zoom` in its `useEffect`
+  dependency array (line ~100) and, on every change, calls
+  `camera.position.set(...)` along a HARD-CODED direction
+  `new THREE.Vector3(0.58, 0.19, 0.67)` then `camera.lookAt(0, lookAtY, 0)`.
+- `<OrbitControls>` is what the user's drag actually mutates.
+
+So the drag writes a new orientation, and the next zoom change OVERWRITES it with
+the constant. It is not a "reset to default" bug — the effect never knew the
+camera had moved. Nothing preserves the user's azimuth/elevation.
+
+**Fix direction (do NOT just delete the dep).** `zoom` must keep driving
+distance, or the buttons stop working. Preserve the user's DIRECTION and change
+only its magnitude: read the current `camera.position` relative to the
+`(0, lookAtY, 0)` target, normalise it, and re-scale to the new `distance`. The
+hard-coded `dir` is then only the INITIAL placement (first run / viewport
+resize). `OrbitControls` needs `controls.update()` after, and its `target` must
+stay the same object — see the elevation constraint documented at
+ChaliceScene.tsx:78-90 (keep elevation under ~13° or the horizon leaves frame;
+that constraint applies to the INITIAL direction, not to user-chosen angles,
+which are already bounded by `minPolarAngle`/`maxPolarAngle`).
+
+**TDD.** Extract the distance-rescale as a pure helper (e.g.
+`repositionPreservingDirection(position, target, nextDistance)`) in a testable
+module and unit-test it — no Canvas needed. Cases: preserves normalised
+direction; hits the requested distance exactly; degenerate camera-at-target
+(zero-length vector) must NOT produce NaN and should fall back to the default
+`dir`; unchanged distance is a no-op.
+
+**Blocked on nothing.** Sequenced behind the AdMob UMP consent gate.
+
 ### B1-original. Remove the marble tracker (dropped / expected-to-fill) — superseded above
 
 **Requested 2026-07-31.**

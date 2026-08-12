@@ -1,9 +1,61 @@
 # Production Publishing Checklist — Marble Universe
 
-Status of the road to a Play Store release with ads. Updated 2026-08-08.
+Status of the road to a Play Store release with ads. Updated 2026-08-12.
 
 **Read `PRODUCT_DECISIONS.md` first** — it is authoritative for what the
 monetisation is *supposed* to be. This file tracks only what remains to ship it.
+
+---
+
+## 2026-08-12: THE REWARD LOOP IS PROVEN. First real grant row.
+
+`ad_reward_grants` has its first row from a live, signature-verified AdMob
+callback — the fourth and only gate that is actually revenue:
+
+```
+id 19  user_id b49914f3  amount 10  transaction_id 000658e10bcea7a3…
+custom_data rw_f394baf4…  created_at 2026-08-12 22:24:20Z
+[admob-ssv] 000658e10bcea7a3… granted via=user_id
+```
+
+`via=user_id` matters: the primary carrier worked, so the `custom_data` fallback
+added the same day was **not needed for this grant** and remains defence in depth.
+
+### Root cause of the months of zero grants: DEVELOPER MODE on the device
+
+Turning off Android **developer mode** and rebooting the phone fixed it. While it
+was on, AdMob **replaced our server-issued SSV nonce with the literal
+`fake-user-id-1234`** on every callback — signature valid, correct ad unit,
+32-hex `transaction_id`, `reward_amount=10`, and a `user_id` that mapped to no
+ticket, so the server correctly refused to pay.
+
+This is Google behaving as designed (privacy protection on debug/traced traffic);
+the documented sibling is `fakeForAdDebugLog` when Network Tracing is enabled.
+**Nothing in the app, the endpoint, the migrations or the console was wrong.**
+
+Cost: roughly two sessions. Wrong theories entertained along the way, each of
+which *looked* confirmed at the time:
+- the AdMob console's "User ID" testing field (it was empty — owner said so, and
+  the string is documented nowhere)
+- a stale client bundle (byte-verified current)
+- the mediation-groups checkbox
+- AdMob dispatch itself
+
+**Lesson for next time: when a callback arrives signed and correct in every field
+except the one the client supplied, suspect the DEVICE'S developer/debug state
+before suspecting your code or the console.** It is one toggle and a reboot, and
+it is cheaper to eliminate than any of the above.
+
+### Real blocker this exposed for publishing
+
+The internal-track AAB (**versionCode 4**, built 2026-08-11T15:00Z) predates the
+2026-08-12T16:15 commit that repointed the rewarded unit to `MU_Ad_Reward`. Ad
+unit ids are **inlined at bundle time**, so vc4 carries the OLD unit — the one
+with no SSV configuration. `eas update` cannot fix it: the OTA bundles from the
+local `.env`, but the *native* config and any already-inlined values in the
+installed binary are fixed. **A new production build is required before shipping;
+promoting vc4 would ship an app that can never pay.** vc5 (`fbf96fae`) is that
+build.
 
 ---
 
@@ -14,9 +66,12 @@ not copied forward from an earlier revision of this file.
 
 | Thing | State | How it was checked |
 |---|---|---|
-| Test suite | 82 suites / **1063 tests** green | `npm test` (2026-08-11) |
+| Test suite | 92 suites / **1143 tests** green | `npm test` (2026-08-12) |
+| **Reward loop end-to-end** | **PROVEN — grant row id 19, 10 tokens, `via=user_id`** | privileged read of `ad_reward_grants` + Edge Function log (2026-08-12) |
+| Grant path without ads | **15/15** — ticket→grant→ledger→wallet, replay/forgery/cap/RLS all refused | `SUPABASE_SERVICE_ROLE_KEY=… node scripts/verify_grant_path.js` (2026-08-12) |
+| SSV endpoint contract | **24/24** incl. `custom_data` fallback, zero-grant assertions | `deno run --config supabase/functions/deno.json scripts/verify_ssv_contract.ts` (2026-08-12) |
 | Play app record + API access | exists, service account can open an edit | `scripts/verify_play_credential.js` |
-| AAB on internal track | **versionCode 2, release `0.1.0` status `completed` on internal**. Also present: a `draft` release on internal, a `draft` `0.1.0`/vc2 on **alpha**, and an empty `draft` on **production**. Production has no versionCodes — nothing is publicly installable. | `scripts/play_state.js` (2026-08-11) |
+| AAB on internal track | **versionCode 4, release `0.1.0` status `completed` on internal**. Also a `draft` `0.1.0`/vc2 on **alpha**, and an empty `draft` on **production** — production has no versionCodes, so nothing is publicly installable. **vc4 carries the OLD rewarded unit — do not promote it.** | `scripts/play_state.js` (2026-08-12) |
 | Store listing copy | **RESOLVED — 10 locales live**, each with a non-empty short and full description and the untranslated `Marble Universe` title: en-US 63/1946, hi-IN 53/1970, es-419 70/2135, pt-BR 70/2136, id 70/2303, ru-RU 58/2092, ja-JP 39/1073, de-DE 71/2174, fr-FR 71/2320, ko-KR 35/1092. The earlier 403 PERMISSION_DENIED on `edits:commit` is no longer reproducing. | `scripts/verify_listings.js` — fresh read-only edit, counted from the API response, not a log (2026-08-11) |
 | Store graphics | icon 512² / feature 1024×500 / 3 screenshots present in `store-assets/`, vision-checked: current `Marble Universe` wordmark, opaque, no clipping | `ls store-assets/` + visual inspection (2026-08-09) |
 | Privacy policy | 200 | `curl https://www.onyxmoon.fun/privacy` |

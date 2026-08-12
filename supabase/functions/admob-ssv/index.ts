@@ -315,15 +315,39 @@ Deno.serve(async (req: Request) => {
 
     /**
      * Shape-check before hitting the DB. Mirrors assertNonceShape() in
-     * src/ads/ssvIdentity.ts and the CHECK constraint in migration 0008. A
-     * callback whose userId is a bare uuid means an OLD BUILD is in the field
-     * still passing session.user.id -- log it distinctly, because it looks
-     * identical to a forgery otherwise.
+     * src/ads/ssvIdentity.ts and the CHECK constraint in migration 0008.
+     *
+     * REPORT THE OBSERVATION, DO NOT ASSERT A CAUSE.
+     *
+     * This branch previously logged "(stale client build?)", which named one
+     * cause out of at least three — and on 2026-08-12 it named the wrong one
+     * for five consecutive real callbacks whose signatures verified, while the
+     * installed bundle was current and byte-verified. The message was read as
+     * confirmation and sent the diagnosis outward for hours.
+     *
+     * `length` alone cannot separate the possibilities. The PREFIX can:
+     *
+     *   startsWith('rw_') true   -> AdMob TRUNCATED our 67-char nonce. Client
+     *                               is correct; the value is too long for the
+     *                               `userId` field on this path.
+     *   false, 17 chars, constant across calls
+     *                            -> the value never came from us: the AdMob
+     *                               console's "User ID" field is populated and
+     *                               overrides the SDK-supplied nonce.
+     *   false, 36 chars w/ dashes -> genuinely stale client passing a raw uuid.
+     *
+     * Logging a short prefix is safe here: this branch only fires for values
+     * that are NOT well-formed nonces, so it cannot leak a live credential. The
+     * full value is never logged, because a valid nonce is a bearer credential
+     * and these logs get pasted into chat threads.
      */
     if (!/^rw_[0-9a-f]{64}$/.test(nonce)) {
-      console.warn('[admob-ssv] rejecting non-nonce user_id (stale client build?)', {
+      console.warn('[admob-ssv] rejecting malformed user_id', {
         transactionId,
         length: nonce.length,
+        prefix: nonce.slice(0, 3),
+        looksTruncatedFromOurs: nonce.startsWith('rw_'),
+        expectedLength: 67,
       });
       // 200, not 4xx: this is terminal. Google must not retry a callback we
       // will never honour.

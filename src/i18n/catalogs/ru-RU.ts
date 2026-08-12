@@ -97,6 +97,8 @@ export const RU_RU: Record<string, string> = {
   'settings.reduceGraphics': 'Упростить графику',
   'settings.sound': 'Звук',
   'settings.privacy': 'Политика конфиденциальности',
+  'settings.skins': 'Скины',
+  'settings.languageBack': 'Назад',
   'settings.language': 'Язык',
   'settings.languageSystem': 'Как в системе',
 

@@ -90,6 +90,8 @@ export const DE_DE: Record<string, string> = {
   'settings.reduceGraphics': 'Grafik reduzieren',
   'settings.sound': 'Ton',
   'settings.privacy': 'Datenschutz',
+  'settings.skins': 'Skins',
+  'settings.languageBack': 'Zurück',
   'settings.language': 'Sprache',
   'settings.languageSystem': 'Systemsprache',
 

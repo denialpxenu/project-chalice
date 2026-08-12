@@ -92,6 +92,8 @@ export const HI_IN: Record<string, string> = {
   'settings.reduceGraphics': 'ग्राफ़िक्स कम करें',
   'settings.sound': 'ध्वनि',
   'settings.privacy': 'गोपनीयता नीति',
+  'settings.skins': 'स्किन',
+  'settings.languageBack': 'वापस',
   'settings.language': 'भाषा',
   'settings.languageSystem': 'सिस्टम की भाषा',
 

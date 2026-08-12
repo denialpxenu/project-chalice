@@ -31,7 +31,6 @@ import {
   LEVEL_VALUE_FONT_SIZE,
   TOKEN_PILL_MIN_HEIGHT,
   TOKEN_PILL_PADDING_H,
-  SKINS_BTN_MIN_HEIGHT,
 } from '../src/ui/touchTargets';
 import {
   shouldOfferAd,
@@ -550,19 +549,10 @@ export default function GameScreen() {
               <Text style={styles.tokenText}>◈ {tokens}</Text>
             </TouchableOpacity>
           )}
-          {/* SKINS, promoted out of the vessel roster.
-              It previously lived two taps deep inside "who contributed to this
-              vessel", which is discoverability debt rather than hierarchy — and
-              `hud.skinsA11y` already existed, unused, in all ten catalogs,
-              which suggests a HUD-level entry point was the original intent. */}
-          <TouchableOpacity
-            style={styles.skinsBtn}
-            onPress={() => void openShop()}
-            accessibilityLabel={t('hud.skinsA11y')}
-            testID="skins-btn"
-          >
-            <Text style={styles.skinsBtnText}>{t('skins.title')}</Text>
-          </TouchableOpacity>
+          {/* SKINS now lives in the settings sheet.
+              It was briefly a HUD button; moved behind the gear so the play
+              surface carries only gameplay affordances. The token pill keeps its
+              direct route because it displays a balance, which invites a tap. */}
           {/* Version string is developer scaffolding — preview builds only. */}
           {/**
            * OTA tag plus the ad-id state.
@@ -698,6 +688,16 @@ export default function GameScreen() {
       <SettingsMenu
         visible={settingsOpen}
         onClose={() => setSettingsOpen(false)}
+        /**
+         * Close the gear sheet BEFORE opening the shop. Two stacked modals
+         * swallow each other's presses on Android, and openShop() also resolves
+         * the owner token that `select_world_skin` requires — so the shop keeps
+         * a single owner here rather than being mounted inside SettingsMenu.
+         */
+        onOpenSkins={() => {
+          setSettingsOpen(false);
+          void openShop();
+        }}
       />
 
       <VesselRoster
@@ -832,22 +832,6 @@ const styles = StyleSheet.create({
     minHeight: TOKEN_PILL_MIN_HEIGHT,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  skinsBtn: {
-    backgroundColor: 'rgba(15,23,42,0.85)',
-    borderWidth: 1,
-    borderColor: 'rgba(148,163,184,0.4)',
-    borderRadius: 999,
-    paddingHorizontal: TOKEN_PILL_PADDING_H,
-    minHeight: SKINS_BTN_MIN_HEIGHT,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  skinsBtnText: {
-    color: '#E2E8F0',
-    fontSize: 12,
-    fontWeight: '900',
-    letterSpacing: 1,
   },
   tokenText: {
     color: '#E3C08D',

@@ -90,6 +90,8 @@ export const ES_419: Record<string, string> = {
   'settings.reduceGraphics': 'Reducir gráficos',
   'settings.sound': 'Sonido',
   'settings.privacy': 'Política de privacidad',
+  'settings.skins': 'Aspectos',
+  'settings.languageBack': 'Atrás',
   'settings.language': 'Idioma',
   'settings.languageSystem': 'Predeterminado del sistema',
 

@@ -32,7 +32,6 @@ import {
   MIN_TOUCH_TARGET,
   TOKEN_PILL_MIN_HEIGHT,
   TOKEN_PILL_PADDING_H,
-  SKINS_BTN_MIN_HEIGHT,
 } from '../src/ui/touchTargets';
 
 // require() to match tests/touchTargets.test.ts — esModuleInterop is off.
@@ -107,14 +106,8 @@ describe('shop entry points meet the touch-target floor', () => {
     expect(block).toContain('paddingHorizontal: TOKEN_PILL_PADDING_H');
   });
 
-  it('sizes the HUD skins button from the shared constant', () => {
-    const block = styleBlock('skinsBtn');
-    expect(block).toContain('minHeight: SKINS_BTN_MIN_HEIGHT');
-  });
-
-  it('keeps both constants at or above the 48dp minimum', () => {
+  it('keeps the pill constant at or above the 48dp minimum', () => {
     expect(TOKEN_PILL_MIN_HEIGHT).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET);
-    expect(SKINS_BTN_MIN_HEIGHT).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET);
   });
 
   it('keeps the pill wide enough to read a 4-digit balance', () => {
@@ -123,26 +116,26 @@ describe('shop entry points meet the touch-target floor', () => {
   });
 });
 
-describe('SKINS is promoted out of the roster', () => {
-  it('mounts SkinShop from the HUD', () => {
+describe('SKINS is reachable, and out of the roster', () => {
+  it('mounts SkinShop from app/index.tsx', () => {
+    // Single owner of the mount: openShop() also resolves the owner token that
+    // select_world_skin is gated on.
     expect(INDEX).toMatch(/<SkinShop/);
     expect(INDEX).toMatch(/import \{ SkinShop \}/);
   });
 
-  it('has a dedicated HUD skins button', () => {
-    expect(INDEX).toMatch(/testID="skins-btn"/);
+  it('no longer keeps a HUD skins button', () => {
+    /**
+     * Moved into the settings sheet — the play surface should carry only
+     * gameplay affordances. Entry points are now the gear (settings-skins) and
+     * the token pill. Pinned in tests/settingsEntryPoints.test.ts.
+     */
+    expect(INDEX).not.toMatch(/testID="skins-btn"/);
   });
 
-  it('uses the pre-existing hud.skinsA11y catalogue key', () => {
-    // Already present in all 10 catalogs and previously unused — evidence a
-    // HUD-level entry point was the original intent.
-    expect(elementWith('skins-btn')).toMatch(/t\('hud\.skinsA11y'\)/);
-  });
-
-  it('resolves the owner token so WEAR works from the HUD path', () => {
+  it('resolves the owner token so WEAR works from the settings path', () => {
     // select_world_skin is owner-token gated. Opening the shop without
-    // resolving it would render a shop where every WEAR silently fails —
-    // the roster path resolves it via loadOwnerToken(info.shareCode).
+    // resolving it would render a shop where every WEAR silently fails.
     expect(INDEX).toMatch(/loadOwnerToken/);
   });
 });

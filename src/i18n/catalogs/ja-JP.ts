@@ -97,6 +97,8 @@ export const JA_JP: Record<string, string> = {
   'settings.reduceGraphics': '画質を下げる',
   'settings.sound': 'サウンド',
   'settings.privacy': 'プライバシーポリシー',
+  'settings.skins': 'スキン',
+  'settings.languageBack': '戻る',
   'settings.language': '言語',
   'settings.languageSystem': '端末の設定に合わせる',
 

@@ -37,7 +37,7 @@ describe('SettingsMenu', () => {
 
   const renderMenu = (onClose = jest.fn()) => ({
     onClose,
-    ...render(wrap(<SettingsMenu visible onClose={onClose} />)),
+    ...render(wrap(<SettingsMenu visible onClose={onClose} onOpenSkins={jest.fn()} />)),
   });
 
   it('renders all three controls the user asked for', () => {
@@ -123,7 +123,7 @@ describe('SettingsMenu', () => {
   it('closes via the close button', () => {
     const onClose = jest.fn();
     const { getAllByLabelText } = render(
-      wrap(<SettingsMenu visible onClose={onClose} />),
+      wrap(<SettingsMenu visible onClose={onClose} onOpenSkins={jest.fn()} />),
     );
     // Both the scrim and the ✕ button carry this label; either must close.
     fireEvent.press(getAllByLabelText('Close settings')[0]);

@@ -87,6 +87,8 @@ export const EN = {
   'settings.reduceGraphics': 'Reduce graphics',
   'settings.sound': 'Sound',
   'settings.privacy': 'Privacy policy',
+  'settings.skins': 'Skins',
+  'settings.languageBack': 'Back',
   'settings.language': 'Language',
   'settings.languageSystem': 'System default',
 

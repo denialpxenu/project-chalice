@@ -89,6 +89,8 @@ export const ID: Record<string, string> = {
   'settings.reduceGraphics': 'Turunkan kualitas grafis',
   'settings.sound': 'Suara',
   'settings.privacy': 'Kebijakan privasi',
+  'settings.skins': 'Skin',
+  'settings.languageBack': 'Kembali',
   'settings.language': 'Bahasa',
   'settings.languageSystem': 'Bawaan sistem',
 

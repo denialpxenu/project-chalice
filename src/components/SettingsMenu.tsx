@@ -19,6 +19,7 @@ import { useGameStore } from '../state/store';
 import { getQualityProfile } from '../render/quality';
 import { useT, useI18nStore, LOCALE_LABELS } from '../i18n';
 import { SUPPORTED_LOCALES, type Locale } from '../i18n/locales';
+import { MIN_TOUCH_TARGET } from '../ui/touchTargets';
 
 /**
  * Settings sheet.
@@ -36,9 +37,22 @@ import { SUPPORTED_LOCALES, type Locale } from '../i18n/locales';
 export type SettingsMenuProps = {
   visible: boolean;
   onClose: () => void;
+  /**
+   * Opens the skin shop. A CALLBACK, not a local modal, deliberately:
+   * `openShop()` in app/index.tsx also resolves the owner token, and
+   * `select_world_skin` is owner-token gated — a second mount path here would
+   * render a shop where every WEAR silently fails. The caller also closes this
+   * sheet first, because two stacked modals swallow each other's presses on
+   * Android and z-order should be a safety net, not the mechanism.
+   */
+  onOpenSkins: () => void;
 };
 
-export function SettingsMenu({ visible, onClose }: SettingsMenuProps) {
+export function SettingsMenu({
+  visible,
+  onClose,
+  onOpenSkins,
+}: SettingsMenuProps) {
   const insets = useSafeAreaInsets();
   const t = useT();
   const quality = useSettingsStore((s) => s.quality);
@@ -55,7 +69,30 @@ export function SettingsMenu({ visible, onClose }: SettingsMenuProps) {
   const override = useI18nStore((s) => s.override);
   const setOverride = useI18nStore((s) => s.setOverride);
 
+  /**
+   * The language list is now behind a button, so this sheet has two panes.
+   * Local state, not a store value: it is pure presentation and must reset on
+   * every open — a player who left the picker showing should come back to the
+   * main pane, not mid-navigation.
+   */
+  const [langOpen, setLangOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!visible) setLangOpen(false);
+  }, [visible]);
+
   const reducedGraphics = quality === 'low';
+
+  /**
+   * What the collapsed button DISPLAYS.
+   *
+   * This is the entire cost of replacing a radio list with a button: the
+   * selected value stops being visible unless it is rendered here. `override`
+   * is null when following the device, which is not a locale and has no entry
+   * in LOCALE_LABELS.
+   */
+  const currentLanguageLabel =
+    override === null ? t('settings.languageSystem') : LOCALE_LABELS[override];
 
   const onToggleGraphics = (on: boolean) => {
     const tier = on ? 'low' : 'high';
@@ -148,82 +185,145 @@ export function SettingsMenu({ visible, onClose }: SettingsMenuProps) {
         <View style={styles.divider} />
 
         {/*
-          Language.
+          LANGUAGE PICKER PANE.
 
-          Every entry is named in its OWN language (LOCALE_LABELS) and is NEVER
-          translated: a player looking for their language recognises "Русский",
-          not the current UI's word for "Russian". Only the row label and the
-          system-default entry go through `t`.
-
-          The list is a bounded ScrollView. Ten rows plus the system entry are
-          taller than the space left under the switches on a short phone, and an
-          unbounded list would push the privacy link and the footer off-screen.
+          Rendered in place of the main controls rather than as a nested Modal:
+          a Modal inside a Modal is unreliable on Android and the scrim/press
+          handling of the two fight each other. `langOpen` swaps the pane.
         */}
-        <View style={styles.langHeaderRow}>
-          <Text style={styles.rowLabel}>{t('settings.language')}</Text>
-        </View>
-        <ScrollView
-          style={styles.langList}
-          contentContainerStyle={styles.langListContent}
-          /* Nested inside a sheet, so the list must own its own scroll. */
-          nestedScrollEnabled
-          testID="settings-language-list"
-        >
-          {/* System default first: it is the default state, and a player who
-              picked a language by mistake needs the way back to be the first
-              thing they find. */}
-          <TouchableOpacity
-            style={[styles.langRow, override === null && styles.langRowActive]}
-            onPress={() => setOverride(null)}
-            accessibilityRole="radio"
-            accessibilityState={{ selected: override === null }}
-            accessibilityLabel={t('settings.languageSystem')}
-            testID="settings-language-system"
-          >
-            <Text
-              style={[
-                styles.langText,
-                override === null && styles.langTextActive,
-              ]}
+        {langOpen ? (
+          <View testID="settings-language-pane">
+            <TouchableOpacity
+              style={styles.backRow}
+              onPress={() => setLangOpen(false)}
+              accessibilityRole="button"
+              accessibilityLabel={t('settings.languageBack')}
+              testID="settings-language-back"
             >
-              {t('settings.languageSystem')}
-            </Text>
-            {override === null && <Text style={styles.langCheck}>✓</Text>}
-          </TouchableOpacity>
+              <Text style={styles.backChevron}>‹</Text>
+              <Text style={styles.backText}>{t('settings.languageBack')}</Text>
+            </TouchableOpacity>
 
-          {SUPPORTED_LOCALES.map((l: Locale) => {
-            const active = override === l;
-            return (
+            {/*
+              Every entry is named in its OWN language (LOCALE_LABELS) and is
+              NEVER translated: a player looking for their language recognises
+              "Русский", not the current UI's word for "Russian". Only the
+              system-default entry goes through `t`.
+
+              Still a bounded ScrollView — eleven rows exceed the space on a
+              short phone even with the other controls hidden.
+            */}
+            <ScrollView
+              style={styles.langList}
+              contentContainerStyle={styles.langListContent}
+              /* Nested inside a sheet, so the list must own its own scroll. */
+              nestedScrollEnabled
+              testID="settings-language-options"
+            >
+              {/* System default first: it is the default state, and a player who
+                  picked a language by mistake needs the way back to be the first
+                  thing they find. */}
               <TouchableOpacity
-                key={l}
-                style={[styles.langRow, active && styles.langRowActive]}
-                onPress={() => setOverride(l)}
+                style={[styles.langRow, override === null && styles.langRowActive]}
+                onPress={() => setOverride(null)}
                 accessibilityRole="radio"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={LOCALE_LABELS[l]}
-                testID={`settings-language-${l}`}
+                accessibilityState={{ selected: override === null }}
+                accessibilityLabel={t('settings.languageSystem')}
+                testID="settings-language-system"
               >
-                <Text style={[styles.langText, active && styles.langTextActive]}>
-                  {LOCALE_LABELS[l]}
+                <Text
+                  style={[
+                    styles.langText,
+                    override === null && styles.langTextActive,
+                  ]}
+                >
+                  {t('settings.languageSystem')}
                 </Text>
-                {active && <Text style={styles.langCheck}>✓</Text>}
+                {override === null && <Text style={styles.langCheck}>✓</Text>}
               </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
 
-        <View style={styles.divider} />
+              {SUPPORTED_LOCALES.map((l: Locale) => {
+                const active = override === l;
+                return (
+                  <TouchableOpacity
+                    key={l}
+                    style={[styles.langRow, active && styles.langRowActive]}
+                    onPress={() => setOverride(l)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: active }}
+                    accessibilityLabel={LOCALE_LABELS[l]}
+                    testID={`settings-language-${l}`}
+                  >
+                    <Text
+                      style={[styles.langText, active && styles.langTextActive]}
+                    >
+                      {LOCALE_LABELS[l]}
+                    </Text>
+                    {active && <Text style={styles.langCheck}>✓</Text>}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        ) : (
+          <>
+            {/*
+              SKINS, moved here from the HUD.
 
-        {/* Privacy policy */}
-        <TouchableOpacity
-          style={styles.linkRow}
-          onPress={openPrivacy}
-          accessibilityRole="link"
-          accessibilityLabel={t('settings.privacy')}
-        >
-          <Text style={styles.linkText}>{t('settings.privacy')}</Text>
-          <Text style={styles.linkChevron}>↗</Text>
-        </TouchableOpacity>
+              Opens via callback so app/index.tsx stays the single owner of the
+              SkinShop mount and its owner-token resolution.
+            */}
+            <TouchableOpacity
+              style={styles.linkRow}
+              onPress={onOpenSkins}
+              accessibilityRole="button"
+              accessibilityLabel={t('hud.skinsA11y')}
+              testID="settings-skins"
+            >
+              <Text style={styles.rowLabel}>{t('settings.skins')}</Text>
+              <Text style={styles.linkChevron}>›</Text>
+            </TouchableOpacity>
+
+            <View style={styles.divider} />
+
+            {/*
+              Language + privacy share one row.
+
+              Language takes the flexible share because it renders a VALUE whose
+              width varies by locale ("System default" vs "한국어"); privacy is a
+              fixed label and is sized to its content. Both keep the 48dp floor —
+              shrinking a control to fit a row is exactly how touch targets get
+              lost.
+            */}
+            <View style={styles.compactRow}>
+              <TouchableOpacity
+                style={styles.languageBtn}
+                onPress={() => setLangOpen(true)}
+                accessibilityRole="button"
+                accessibilityLabel={`${t('settings.language')}: ${currentLanguageLabel}`}
+                testID="settings-language-btn"
+              >
+                <Text style={styles.compactLabel}>{t('settings.language')}</Text>
+                <Text style={styles.compactValue} numberOfLines={1}>
+                  {currentLanguageLabel}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.privacyBtn}
+                onPress={openPrivacy}
+                accessibilityRole="link"
+                accessibilityLabel={t('settings.privacy')}
+                testID="settings-privacy"
+              >
+                <Text style={styles.privacyText} numberOfLines={1}>
+                  {t('settings.privacy')}
+                </Text>
+                <Text style={styles.linkChevron}>↗</Text>
+              </TouchableOpacity>
+            </View>
+          </>
+        )}
 
         <Text style={styles.footer}>Onyx Moon LLC</Text>
       </View>
@@ -297,13 +397,69 @@ const styles = StyleSheet.create({
   },
   linkText: { color: '#22D3EE', fontSize: 14, fontWeight: '700' },
   linkChevron: { color: '#22D3EE', fontSize: 14, fontWeight: '700' },
+  /**
+   * Language + privacy on one row.
+   *
+   * `alignItems: 'stretch'` so both children inherit the row height and neither
+   * can end up under the touch floor because its text is shorter.
+   */
+  compactRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: 10,
+    paddingVertical: 6,
+  },
+  languageBtn: {
+    /* Flexible: the VALUE it renders varies in width by locale. */
+    flex: 1,
+    minHeight: MIN_TOUCH_TARGET,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: 'rgba(148,163,184,0.10)',
+  },
+  privacyBtn: {
+    /* Content-sized and deliberately smaller — a fixed label, no value. */
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    backgroundColor: 'rgba(148,163,184,0.10)',
+    maxWidth: '46%',
+  },
+  compactLabel: {
+    color: '#64748B',
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+  },
+  compactValue: {
+    color: '#E2E8F0',
+    fontSize: 14,
+    fontWeight: '700',
+    marginTop: 2,
+  },
+  privacyText: { color: '#22D3EE', fontSize: 12, fontWeight: '700', flexShrink: 1 },
+  backRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: MIN_TOUCH_TARGET,
+    paddingVertical: 8,
+  },
+  backChevron: { color: '#22D3EE', fontSize: 20, fontWeight: '800' },
+  backText: { color: '#22D3EE', fontSize: 14, fontWeight: '700' },
   langHeaderRow: { paddingTop: 4, paddingBottom: 6 },
   /**
    * Hard cap, not a flex share. The sheet has no fixed height, so a flexible
-   * list would simply grow to eleven rows and shove the privacy link off the
-   * bottom of a short screen.
+   * list would simply grow to eleven rows and shove the footer off the bottom
+   * of a short screen.
    */
-  langList: { maxHeight: 176 },
+  langList: { maxHeight: 320 },
   langListContent: { paddingBottom: 2 },
   langRow: {
     flexDirection: 'row',

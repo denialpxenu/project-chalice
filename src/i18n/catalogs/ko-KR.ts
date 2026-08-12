@@ -90,6 +90,8 @@ export const KO_KR: Record<string, string> = {
   'settings.reduceGraphics': '그래픽 낮추기',
   'settings.sound': '소리',
   'settings.privacy': '개인정보 처리방침',
+  'settings.skins': '스킨',
+  'settings.languageBack': '뒤로',
   'settings.language': '언어',
   'settings.languageSystem': '시스템 기본값',
 

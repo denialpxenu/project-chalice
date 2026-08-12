@@ -91,6 +91,8 @@ export const FR_FR: Record<string, string> = {
   'settings.reduceGraphics': 'Réduire les graphismes',
   'settings.sound': 'Son',
   'settings.privacy': 'Politique de confidentialité',
+  'settings.skins': 'Apparences',
+  'settings.languageBack': 'Retour',
   'settings.language': 'Langue',
   'settings.languageSystem': 'Langue du système',
 

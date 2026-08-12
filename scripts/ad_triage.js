@@ -8,9 +8,15 @@
  *   A. NO TICKET for the watch          -> the client never called
  *                                          open_ad_reward_ticket(). Failure is in
  *                                          the app, BEFORE the ad. AdMob is fine.
- *   B. TICKET, never consumed           -> client minted + showed the ad, but no
- *                                          verified callback ever arrived. Failure
- *                                          is AdMob-side dispatch or the endpoint.
+ *   B. TICKET, never consumed          -> client minted + showed the ad, but no
+ *                                         verified callback ever arrived. FIRST
+ *                                         prove which ad unit the bundle carries:
+ *                                         Google's SAMPLE units have no SSV
+ *                                         config and never call back, which is
+ *                                         the usual answer (2026-08-12: .env had
+ *                                         APP_VARIANT=preview + no unit id, so
+ *                                         every OTA shipped sample units). Only
+ *                                         after that suspect console config.
  *   C. TICKET consumed, but no grant    -> the callback landed and verified, and
  *                                          grant_ad_reward() then declined (capped
  *                                          / duplicate) or credited the wrong row.
@@ -108,8 +114,12 @@ const line = (s) => console.log(s);
     line('  A: no tickets at all — the client is not minting. Fault is in the app,');
     line('     before the ad ever loads. AdMob is not involved.');
   } else if (consumed === 0) {
-    line('  B: tickets minted, ZERO consumed — no verified callback has ever reached');
-    line('     the DB. Fault is AdMob dispatch or the edge function, not the client.');
+    line('  B: tickets minted, ZERO consumed — no verified callback reached the DB.');
+    line('     Do NOT blame AdMob yet. Prove which ad unit the bundle requests:');
+    line("     Google's SAMPLE units have no SSV config and never call back.");
+    line('     On the device:  adb logcat -d | grep -a "ADLIFECYCLE AD_UNIT"');
+    line('     testUnit=true / canEverPay=false  => that is the whole answer.');
+    line('     Only if canEverPay=true is this AdMob dispatch or the endpoint.');
   } else if (g.rowCount === 0) {
     line('  C: tickets consumed but no grants — grant_ad_reward() declined every one.');
   } else {

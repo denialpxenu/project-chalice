@@ -28,6 +28,7 @@
 export const AD_LIFECYCLE_TAG = 'ADLIFECYCLE';
 
 export type AdLifecyclePhase =
+  | 'AD_UNIT'
   | 'REQUESTED'
   | 'LOADED'
   | 'SHOWN'

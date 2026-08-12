@@ -255,6 +255,33 @@ export const showRewarded = (opts?: {
     };
 
     try {
+      /**
+       * STATE WHICH AD UNIT WE ARE ABOUT TO REQUEST, BEFORE REQUESTING IT.
+       *
+       * rewardedUnitId() falls back to Google's SAMPLE unit whenever the variant
+       * is not 'production' or the real unit id is unset. That fallback is
+       * deliberate and correct (an empty unit id crashes the SDK) — but sample
+       * units have NO SSV configuration and never call the callback, so the
+       * fallback silently makes rewards impossible.
+       *
+       * 2026-08-12: three debugging passes blamed AdMob for zero consumed tickets
+       * when the real cause was `.env` carrying APP_VARIANT=preview with no unit
+       * id, so every OTA shipped sample units. `isUsingTestAdUnit()` already
+       * existed and would have answered it instantly — nothing ever called it.
+       *
+       * Log the PROVENANCE, never the id itself: it is a long digit run and
+       * automated redaction mangles those in transit, which reads as a mismatch
+       * that does not exist. `testUnit=true` on a build expected to pay is the
+       * whole diagnosis in one field.
+       */
+      console.warn(
+        adLifecycleLine('AD_UNIT', {
+          testUnit: isUsingTestAdUnit(),
+          variant: process.env.EXPO_PUBLIC_APP_VARIANT ?? '<unset>',
+          canEverPay: !isUsingTestAdUnit(),
+        }),
+      );
+
       const ad = m.RewardedAd.createForAdRequest(rewardedUnitId(), {
         requestNonPersonalizedAdsOnly:
           opts?.requestNonPersonalizedAdsOnly ?? true,

@@ -8,7 +8,11 @@
  */
 let Client; try { ({ Client } = require('pg')); } catch { ({ Client } = require('/tmp/pgrun/node_modules/pg')); }
 const c = new Client({
-  host: 'aws-1-us-east-2.pooler.supabase.com', port: Number(process.env.PGPORT || 6543),
+  // 5432, NOT 6543: on this pooler the transaction-mode port strips the `.{ref}`
+  // suffix from the username and every connection dies with "password
+  // authentication failed for user \"postgres\"" — which looks like a bad
+  // password and is not.
+  host: 'aws-1-us-east-2.pooler.supabase.com', port: Number(process.env.PGPORT || 5432),
   user: 'postgres.frtedkwjcdmlsukxstrv',
   password: process.env.PGPASSWORD, database: 'postgres',
   ssl: { rejectUnauthorized: false },

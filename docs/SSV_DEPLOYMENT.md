@@ -255,7 +255,9 @@ Reading the logs:
 | `duplicate` | replay — expected on Google's retries |
 | `capped` | 5 grants already today (UTC) |
 | `invalid_ticket` | forged/expired/reused nonce |
-| `rejecting non-nonce user_id (stale client build?)` | an **old APK** in the field still passing `session.user.id`. Looks identical to a forgery otherwise, hence the distinct message. |
+| `rejecting malformed user_id` with `prefix` NOT `rw_` | The AdMob console's **User ID** field is populated (e.g. `fake-user-id-1234`, 17 chars) and is sent on every real callback INSTEAD of our nonce. Clear User ID and Custom data in the SSV panel. Confirmed root cause 2026-08-12. |
+| `rejecting malformed user_id` with `looksTruncatedFromOurs: true` | AdMob truncated our 67-char nonce — shorten the handle. |
+| `rejecting malformed user_id`, 36 chars with dashes | a genuinely **old APK** in the field still passing `session.user.id`. |
 | `bad signature` (403) | key mismatch, or the payload was re-serialised |
 | nothing at all | SSV URL not set on that ad unit — **or set but not adopted**: check **Use verified URL** and the **Apply to all networks in Mediation groups** checkbox (Step 3). Confirmed cause 2026-08-11. |
 

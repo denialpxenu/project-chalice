@@ -212,11 +212,33 @@ https://frtedkwjcdmlsukxstrv.supabase.co/functions/v1/admob-ssv
 Per ad unit, not per app. A new rewarded unit starts with no SSV URL and pays
 nobody, silently.
 
+**There are THREE controls here and pasting the URL is only the first.** Google's
+doc (support.google.com/admob/answer/9603226) sequences them:
+
+1. **Verify URL** — sends the unsigned probe; proves only that the endpoint
+   answers 200. Does NOT activate SSV.
+2. **Use verified URL** — the button that actually adopts the verified URL.
+   Verification is a *precondition*, not the finish line.
+3. **☑ Apply to all networks in Mediation groups** — unchecked, **mediated fills
+   skip SSV entirely**.
+
+2026-08-11: #3 was unchecked for the whole first debugging pass. URL verified and
+visibly saved, endpoint healthy, client chain proven by nonce correlation, and
+**15 tickets minted with `consumed_at` NULL on every one**. The console showed no
+indication anything was incomplete. Test fills often arrive via mediation, so an
+unchecked #3 suppresses exactly the traffic you test with.
+
+A screenshot of the URL field is evidence for #1 only. Confirm #2 and #3
+explicitly before concluding AdMob is dispatching.
+
 ---
 
 ## Step 4 — end-to-end test with a real ad
 
-Test ad units fire real SSV callbacks, so this works in a preview build.
+Test ad units fire real SSV callbacks **only if all three controls above are
+done** — in particular the mediation checkbox, since test fills are commonly
+mediated. Do not read a silent callback log as an endpoint fault until the
+console panel has been re-checked.
 
 ```bash
 npx supabase functions logs admob-ssv --project-ref frtedkwjcdmlsukxstrv
@@ -235,7 +257,7 @@ Reading the logs:
 | `invalid_ticket` | forged/expired/reused nonce |
 | `rejecting non-nonce user_id (stale client build?)` | an **old APK** in the field still passing `session.user.id`. Looks identical to a forgery otherwise, hence the distinct message. |
 | `bad signature` (403) | key mismatch, or the payload was re-serialised |
-| nothing at all | SSV URL not set on that ad unit |
+| nothing at all | SSV URL not set on that ad unit — **or set but not adopted**: check **Use verified URL** and the **Apply to all networks in Mediation groups** checkbox (Step 3). Confirmed cause 2026-08-11. |
 
 ---
 

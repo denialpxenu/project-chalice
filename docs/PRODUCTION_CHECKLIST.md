@@ -72,7 +72,12 @@ Console content gates**, and the **paid-ad confirmation on hardware**.
    per-app; a new unit starts with none and pays nobody, silently):
    `https://frtedkwjcdmlsukxstrv.supabase.co/functions/v1/admob-ssv`
    The endpoint already answers the console's unsigned "Verify URL" probe with
-   200, so it will save.
+   200, so it will save. **Saving is not enough — all three controls:**
+   - [ ] **Verify URL** (probe only; activates nothing)
+   - [ ] **Use verified URL** (the button that actually adopts it)
+   - [ ] **☑ Apply to all networks in Mediation groups** — unchecked means
+         mediated fills skip SSV. Unchecked here until 2026-08-11 and it produced
+         15 tickets with zero callbacks while the console looked correct.
 
 3. **Put the ids in the production EAS environment only** (§3.1). Not preview,
    not development — real ads in a build being spammed by the developer is click

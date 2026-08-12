@@ -295,5 +295,64 @@ const NONCE = `rw_${'a'.repeat(64)}`;
   else bad('bare uuid reached the grant — nonce shape check missing');
 }
 
+// ---------------------------------------------------------------------------
+// 4. THE custom_data FALLBACK.
+//
+// Reproduces the exact 2026-08-12 production shape: AdMob replaced `user_id`
+// with the literal `fake-user-id-1234` on a signature-verified callback for the
+// correct ad unit. The nonce must be recovered from `custom_data` so the player
+// is still paid, because on test-device / internal-track traffic `user_id` is
+// not a carrier we control.
+// ---------------------------------------------------------------------------
+{
+  grantAttempts = 0;
+  const payload =
+    `ad_network=5450213213286189855&ad_unit=9999&reward_amount=10` +
+    `&reward_item=Reward&timestamp=${Date.now()}&transaction_id=t-cd` +
+    `&user_id=fake-user-id-1234&custom_data=${NONCE}`;
+  const r = await call(`${payload}&signature=${await sign(payload)}&key_id=${KEY_ID}`);
+  if (r.status === 200) ok('user_id substituted + nonce in custom_data -> 200');
+  else bad(`custom_data fallback -> ${r.status}, expected 200`);
+  if (grantAttempts === 1) {
+    ok('nonce recovered from custom_data and reached the grant exactly once');
+  } else {
+    bad(
+      `custom_data fallback made ${grantAttempts} grant attempts, expected 1 ` +
+        '— the substituted user_id is still losing the reward',
+    );
+  }
+}
+
+{
+  // BOTH carriers substituted/absent: nothing to recover, so it must stay
+  // terminal and must NOT reach the grant. Guards against the fallback being
+  // implemented as "accept anything in custom_data".
+  grantAttempts = 0;
+  const payload =
+    `ad_unit=9999&reward_amount=10&transaction_id=t-both` +
+    `&user_id=fake-user-id-1234&custom_data=fake-user-id-1234`;
+  const r = await call(`${payload}&signature=${await sign(payload)}&key_id=${KEY_ID}`);
+  if (r.status === 200) ok('both carriers substituted -> 200 (terminal)');
+  else bad(`both carriers substituted -> ${r.status}, expected 200`);
+  if (grantAttempts === 0) ok('no grant attempted when neither field holds a nonce');
+  else bad('a non-nonce custom_data reached the grant — fallback is too permissive');
+}
+
+{
+  // user_id must WIN when both are well-formed, so ordinary traffic is
+  // unaffected by the fallback and the precedence is pinned.
+  grantAttempts = 0;
+  const other = `rw_${'b'.repeat(64)}`;
+  const payload =
+    `ad_unit=9999&reward_amount=10&transaction_id=t-prec` +
+    `&user_id=${NONCE}&custom_data=${other}`;
+  const r = await call(`${payload}&signature=${await sign(payload)}&key_id=${KEY_ID}`);
+  if (r.status === 200 && grantAttempts === 1) {
+    ok('user_id takes precedence when both carriers are well-formed');
+  } else {
+    bad(`precedence case -> status ${r.status}, ${grantAttempts} grant attempts`);
+  }
+}
+
 console.log(fails.length ? `\n${fails.length} CHECK(S) FAILED` : `\nall checks passed`);
 Deno.exit(fails.length ? 1 : 0);

@@ -105,7 +105,37 @@ describe('SSV attachment on react-native-google-mobile-ads v16', () => {
     expect(sdk.calls.requestOptions).toBeDefined();
     expect(sdk.calls.requestOptions?.serverSideVerificationOptions).toEqual({
       userId: NONCE,
+      customData: NONCE,
     });
+  });
+
+  it('sends the nonce in customData as well as userId', async () => {
+    /**
+     * REGRESSION GUARD for the 2026-08-12 production failure.
+     *
+     * AdMob delivered signature-verified callbacks for the correct ad unit whose
+     * `user_id` was the literal `fake-user-id-1234` -- the nonce was REPLACED in
+     * flight (no `rw_` prefix, so not truncation). Google does this to `user_id`
+     * on debug/test traffic; the officially confirmed variant is
+     * `fakeForAdDebugLog` when Network Tracing is enabled.
+     *
+     * `custom_data` is an independent SSV parameter, so it survives. Dropping it
+     * from the request options would silently restore a state where NO reward can
+     * ever be earned on a test-device build -- which is the only kind of build we
+     * are allowed to test with.
+     */
+    const sdk = makeFakeSdk();
+    const { showRewarded } = loadModuleWith(sdk);
+
+    await showRewarded({ ssvUserId: NONCE });
+
+    const ssv = sdk.calls.requestOptions?.serverSideVerificationOptions as unknown as
+      | { userId?: string; customData?: string }
+      | undefined;
+    expect(ssv?.customData).toBe(NONCE);
+    // Both carriers must hold the SAME value; a divergence would mean the
+    // fallback resolves a different ticket than the primary.
+    expect(ssv?.customData).toBe(ssv?.userId);
   });
 
   it('logs SSV_ATTACHED even though the optional setter is ABSENT', async () => {

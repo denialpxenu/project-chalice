@@ -288,7 +288,35 @@ export const showRewarded = (opts?: {
         // Some wrapper versions accept SSV options here rather than via the
         // setter below. Passing both is harmless and covers both shapes.
         ...(opts?.ssvUserId
-          ? { serverSideVerificationOptions: { userId: opts.ssvUserId } }
+          ? {
+              /**
+               * SEND THE NONCE IN **BOTH** userId AND customData.
+               *
+               * Not redundancy for its own sake. On 2026-08-12 AdMob delivered
+               * signature-verified callbacks for the correct ad unit
+               * (reward_amount=10, reward_item=Reward, 32-hex transaction_id)
+               * whose `user_id` was the literal `fake-user-id-1234` -- our nonce
+               * was REPLACED IN FLIGHT, not truncated (no `rw_` prefix). Google
+               * is documented to do this to `user_id` on debug/test traffic
+               * (the confirmed case is `fakeForAdDebugLog` when Network Tracing
+               * is on), so `user_id` alone is not a reliable carrier on exactly
+               * the builds we must test with.
+               *
+               * `custom_data` is an INDEPENDENT SSV parameter carrying the same
+               * class of opaque app-supplied string, so it survives when
+               * `user_id` is substituted.
+               *
+               * THIS DOES NOT WEAKEN THE SECURITY MODEL. Both fields are
+               * equally client-supplied and equally untrusted; the nonce is safe
+               * in either because the beneficiary is resolved by a TABLE LOOKUP
+               * (grant_ad_reward takes no user id at all). We are duplicating a
+               * capability handle, not adding a trusted input.
+               */
+              serverSideVerificationOptions: {
+                userId: opts.ssvUserId,
+                customData: opts.ssvUserId,
+              },
+            }
           : {}),
       });
 

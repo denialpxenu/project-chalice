@@ -278,10 +278,44 @@ Deno.serve(async (req: Request) => {
    * is untrusted -- see src/ads/ssvIdentity.ts. grant_ad_reward() resolves the
    * beneficiary from this nonce and accepts no user id at all.
    */
-  const nonce = q.get('user_id') ?? '';
   const transactionId = q.get('transaction_id') ?? '';
   const adUnit = q.get('ad_unit');
   const customData = q.get('custom_data');
+
+  /**
+   * THE NONCE MAY ARRIVE IN EITHER `user_id` OR `custom_data`.
+   *
+   * AdMob substitutes placeholder values into `user_id` on debug/test traffic.
+   * Observed 2026-08-12: signature-verified callbacks for the correct ad unit
+   * (32-hex transaction_id, reward_amount=10, reward_item=Reward) carrying
+   * `user_id=fake-user-id-1234` -- our 67-char nonce REPLACED, not truncated.
+   * Google documents the same behaviour with `fakeForAdDebugLog` when Network
+   * Tracing is enabled. So on precisely the builds we are required to test with,
+   * `user_id` is not a dependable carrier.
+   *
+   * The client therefore sends the nonce in BOTH fields and we take whichever
+   * survived. Preference order is deliberate: `user_id` first, so normal traffic
+   * behaves exactly as before and `custom_data` is a pure fallback.
+   *
+   * NOT A SECURITY WEAKENING. Both parameters are equally client-supplied and
+   * equally untrusted. Neither is believed: the value is only ever used as a
+   * lookup key into ad_reward_tickets, and grant_ad_reward() accepts no user id
+   * at all, so the beneficiary is always the ticket's owner. Accepting a second
+   * carrier for an unguessable single-use handle adds no authority -- an attacker
+   * who could forge one could already forge the other, and both lose.
+   */
+  const NONCE_RE = /^rw_[0-9a-f]{64}$/;
+  const userIdParam = q.get('user_id') ?? '';
+  const nonce = NONCE_RE.test(userIdParam)
+    ? userIdParam
+    : NONCE_RE.test(customData ?? '')
+      ? (customData as string)
+      : userIdParam; // keep the original for the diagnostic below
+  const nonceSource = NONCE_RE.test(userIdParam)
+    ? 'user_id'
+    : NONCE_RE.test(customData ?? '')
+      ? 'custom_data'
+      : 'neither';
 
   try {
     const keys = await fetchKeys();
@@ -341,7 +375,7 @@ Deno.serve(async (req: Request) => {
      * full value is never logged, because a valid nonce is a bearer credential
      * and these logs get pasted into chat threads.
      */
-    if (!/^rw_[0-9a-f]{64}$/.test(nonce)) {
+    if (!NONCE_RE.test(nonce)) {
       /**
        * WHICH AD UNIT sent this is the discriminating field, and it was missing.
        *
@@ -379,6 +413,10 @@ Deno.serve(async (req: Request) => {
         rewardAmount: q.get('reward_amount') ?? '<absent>',
         rewardItem: q.get('reward_item') ?? '<absent>',
         hasCustomData: customData !== null,
+        // Both carriers failed. If custom_data was also substituted/absent, the
+        // nonce cannot be recovered and no fallback remains.
+        customDataPrefix: customData ? customData.slice(0, 3) : '<absent>',
+        nonceSource,
       });
       // 200, not 4xx: this is terminal. Google must not retry a callback we
       // will never honour.
@@ -416,7 +454,7 @@ Deno.serve(async (req: Request) => {
      * callback we will never honour.
      */
     const row = Array.isArray(data) ? data[0] : data;
-    console.log('[admob-ssv]', transactionId, row?.out_reason);
+    console.log('[admob-ssv]', transactionId, row?.out_reason, `via=${nonceSource}`);
     return new Response(JSON.stringify(row ?? {}), {
       status: 200,
       headers: { 'content-type': 'application/json' },

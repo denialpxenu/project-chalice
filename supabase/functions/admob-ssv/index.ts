@@ -342,12 +342,43 @@ Deno.serve(async (req: Request) => {
      * and these logs get pasted into chat threads.
      */
     if (!/^rw_[0-9a-f]{64}$/.test(nonce)) {
+      /**
+       * WHICH AD UNIT sent this is the discriminating field, and it was missing.
+       *
+       * The previous version of this log reported only length/prefix, which
+       * cannot distinguish the two live hypotheses:
+       *
+       *   a) the AdMob console's SSV "Verify URL" / "Use verified URL" test,
+       *      which sends a SIGNED callback carrying PLACEHOLDER values, or
+       *   b) a real impression on an ad unit we did not expect.
+       *
+       * `ad_unit` separates them instantly when compared against the unit the
+       * bundle requests, and `reward_amount` separates them again: the
+       * community-observed console test callback omits reward_amount entirely
+       * (and uses a non-hex transaction_id), whereas a real impression always
+       * carries the unit's configured reward.
+       *
+       * Emit the ad_unit LAST FOUR ONLY. It is a long digit run, and automated
+       * phone-number redaction rewrites those in transit — through logs,
+       * screenshots and chat — which reads as a unit mismatch that does not
+       * exist. Cost real time earlier in this same investigation.
+       */
       console.warn('[admob-ssv] rejecting malformed user_id', {
         transactionId,
+        // Real AdMob transaction_ids are 32-char hex. The console's test probe
+        // has been reported to use a short literal (e.g. "123456789"), so the
+        // SHAPE of this field is itself evidence about the sender.
+        txnLength: transactionId.length,
+        txnIsHex32: /^[0-9a-f]{32}$/.test(transactionId),
         length: nonce.length,
         prefix: nonce.slice(0, 3),
         looksTruncatedFromOurs: nonce.startsWith('rw_'),
         expectedLength: 67,
+        adUnitLast4: adUnit ? adUnit.slice(-4) : '<absent>',
+        // Absent reward_amount is the signature of a console test callback.
+        rewardAmount: q.get('reward_amount') ?? '<absent>',
+        rewardItem: q.get('reward_item') ?? '<absent>',
+        hasCustomData: customData !== null,
       });
       // 200, not 4xx: this is terminal. Google must not retry a callback we
       // will never honour.

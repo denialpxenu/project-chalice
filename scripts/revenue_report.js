@@ -106,7 +106,14 @@ const money = (n) => `$${n.toFixed(2)}`;
     `player_entitlements?select=user_id,skin_id,price_paid,created_at&price_paid=gt.0&created_at=gte.${iso(since)}`,
   );
 
+  // Guess rewards are a second faucet. Keep them separate so an aggregate sink
+  // rate is not misread as an ad-only conversion metric.
+  const guessRewards = await rest(
+    `guesses?select=user_id,awarded,created_at&awarded=gt.0&created_at=gte.${iso(since)}`,
+  );
+
   // Wallet float: total outstanding tokens (liability against future spends).
+
   const wallets = await rest(`player_tokens?select=balance`);
 
   // All-time context.
@@ -115,6 +122,8 @@ const money = (n) => `$${n.toFixed(2)}`;
   const views = grants.count;
   const tokensGranted = grants.rows.reduce((s, g) => s + (g.amount || 0), 0);
   const tokensSpent = spends.rows.reduce((s, e) => s + (e.price_paid || 0), 0);
+  const guessTokens = guessRewards.rows.reduce((s, g) => s + (g.awarded || 0), 0);
+  const totalTrackedFaucetTokens = tokensGranted + guessTokens;
   const float = wallets.rows.reduce((s, w) => s + (w.balance || 0), 0);
   const viewers = new Set(grants.rows.map((g) => g.user_id)).size;
   const revenue = (views * ECPM) / 1000;
@@ -139,15 +148,19 @@ const money = (n) => `$${n.toFixed(2)}`;
     `| SSV-paid rewarded views | ${views} (${trend}) |`,
     `| Distinct viewers | ${viewers} |`,
     `| Tokens granted (ads) | ${tokensGranted} |`,
+    `| Tokens granted (guess faucet) | ${guessTokens} |`,
     `| Tokens spent (skins) | ${tokensSpent} |`,
-    `| Sink rate | ${tokensGranted > 0 ? `${((tokensSpent / tokensGranted) * 100).toFixed(0)}%` : 'n/a'} |`,
+    `| Ad-only sink rate | ${tokensGranted > 0 ? `${((tokensSpent / tokensGranted) * 100).toFixed(0)}% (directional; spend may use guess tokens)` : 'n/a'} |`,
+    `| Total tracked faucet tokens | ${totalTrackedFaucetTokens} |`,
+    `| Aggregate sink rate | ${totalTrackedFaucetTokens > 0 ? `${((tokensSpent / totalTrackedFaucetTokens) * 100).toFixed(0)}%` : 'n/a'} |`,
     `| Wallet float (outstanding) | ${float} tokens |`,
     `| All-time paid views | ${allGrants.count} |`,
     '',
     '### Reading it',
     '- **Views** are SSV-verified grants — the number AdMob actually pays on, not client callbacks.',
-    '- **Sink rate** under ~50% for several weeks means tokens pile up and skin prices are too low',
-    '  (or the catalogue is stale); over ~90% means pricing is tight — consider a new premium tier.',
+    '- **Sink rates:** use the aggregate rate for overall economy health. The ad-only rate is',
+    '  directional until spends can be attributed to a faucet. Under ~50% for several weeks',
+    '  means tokens pile up and prices/catalogue may be too low; over ~90% means pricing is tight.',
     '- **Float** is a liability: it is entertainment players are owed. A float exploding faster than',
     '  views suggests a leak — check `ad_reward_grants` uniqueness and the guess-reward flush path.',
   ].filter(Boolean);

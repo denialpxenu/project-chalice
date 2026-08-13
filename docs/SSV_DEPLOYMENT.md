@@ -1,6 +1,10 @@
 # AdMob SSV Deployment — Marble Universe
 
-Status of the ad-reward backend, and the one remaining step.
+> **Current-state rule:** this document contains deployment history and the
+> operator procedure. Re-probe the endpoint and run the current ledger report
+> before repeating any item described as remaining.
+
+Status of the ad-reward backend and operator procedure.
 
 ---
 

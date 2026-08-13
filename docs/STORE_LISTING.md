@@ -1,8 +1,10 @@
 # Play Store Listing Copy — Marble Universe
 
-Source of truth for the Play Console → Store listing fields. Play has the
-**title only** right now; short and full descriptions are both empty (verified
-via androidpublisher `listings/en-US`, 2026-08-07).
+Source of truth for the Play Console → Store listing fields. The live Play
+listing was verified with `scripts/play_state.js`: title, short, and full
+descriptions are populated. This file remains the source of truth for future
+edits; verify the live listing after every push rather than relying on this
+sentence or a prior report.
 
 Paste these verbatim. Both are within Google's limits, counted below.
 

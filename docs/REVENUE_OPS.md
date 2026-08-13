@@ -1,8 +1,16 @@
 # Revenue Operations — Marble Universe
 
-Hands-off runbook for the ad + token economy. Written 2026-08-07. Companion to
+Hands-off runbook for the ad + token economy. Companion to
 `PRODUCTION_CHECKLIST.md` (getting ON the store) — this file is about running
 the money afterwards with minimal owner time.
+
+**Current measured baseline (2026-08-13 UTC):** 6 SSV-paid views in the last
+7 days, 3 distinct viewers, 60 ad tokens granted, 300 tokens spent, and 30
+tokens in wallet float. Estimated revenue is **$0.06 using the $10 placeholder
+eCPM**, not AdMob-reported revenue. The 500% aggregate sink rate is not an
+ad-only sink rate because guessing rewards are also active; do not reprice from
+this single week. The weekly cron is enabled and remains the source of dated
+reports.
 
 ## The loop, end to end
 
@@ -25,7 +33,7 @@ A Hermes cron job (`Marble Universe weekly revenue report`, Mondays 09:00)
 runs `scripts/revenue_report.js --days 7` and posts to Discord:
 
 - **SSV-paid views** + trend vs the prior week — the number AdMob pays on
-- **Estimated revenue** = views × eCPM/1000
+- **Estimated revenue** = views × configured eCPM/1000; explicitly not AdMob's settled payout until a dashboard eCPM is supplied
 - **Tokens granted vs spent (sink rate)** and **wallet float**
 
 Until credentials are provisioned it posts a NOT CONFIGURED notice instead of
@@ -49,6 +57,11 @@ The default eCPM is a **$10 placeholder**. After the first ~1k real views, read
 the actual eCPM from AdMob → Reports and either export `CHALICE_ECPM_USD` in
 the cron script or pass `--ecpm`. Re-check quarterly; rewarded eCPMs swing
 seasonally (Q4 up, Q1 down — expect roughly ±40%).
+
+The report separates ad grants from guessing rewards. A skin spend can use either
+faucet, so an ad-only sink rate is directional rather than a causal conversion
+rate. Use the aggregate faucet sink rate for economy health until spend
+attribution exists.
 
 ## Revenue maximization — the levers, in order of impact
 
@@ -124,7 +137,7 @@ UGC skins (uploaded textures) have a separate, moderated path — see
 called with service_role. Moderation queue check is in that doc; a weekly look
 is enough until submissions exist.
 
-## Open items — RESOLVED 2026-08-08
+## Open items — historical closure record (2026-08-08)
 
 - **Migration 0010 — ✅ APPLIED** via the Management API (`sbp_` PAT). Verified:
   `world_skins(NULL)` returns one row of four NULLs both direct and over

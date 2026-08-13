@@ -1,5 +1,7 @@
 # Production Publishing Checklist — Marble Universe
 
+> **Current-state rule:** run `node scripts/play_state.js` before acting on any status below. This file retains historical release evidence, but the repeatable publishing path is `docs/NEW_APP_PUBLISHING.md` and the mandatory post-push closeout is `docs/POST_RELEASE_WRAPUP.md`.
+
 Status of the road to a Play Store release with ads. Updated 2026-08-12.
 
 **Read `PRODUCT_DECISIONS.md` first** — it is authoritative for what the
@@ -7,14 +9,24 @@ monetisation is *supposed* to be. This file tracks only what remains to ship it.
 
 ---
 
-## 1.0.0 RELEASE IN FLIGHT
+## Current state — verified 2026-08-13 UTC
+
+`node scripts/play_state.js` read the live Android Publisher API and found
+versionCode **6**, release name **1.0.0**, on the **production** track with
+status **completed**. The same API read found populated listings in all shipped
+locales. The repository is clean and `main` matches `origin/main`.
+
+The 1.0.0 reward rows and build evidence below are retained as release history.
+They are not a current blocker list. Follow `docs/POST_RELEASE_WRAPUP.md` for
+closeout and `docs/NEW_APP_PUBLISHING.md` for the next release.
+
+## 1.0.0 RELEASE HISTORY
 
 Version bumped `0.1.0` → `1.0.0` in `app.json` + `package.json` (commit
-`c9ba46a`). Build **versionCode 6** (`9a942935`) is **on the internal track as
-release name `1.0.0`, status `draft`** — sha256 `89fa3674…`, `appVersion 1.0.0`,
-`runtimeVersion 1.0.0`, built from `c9ba46a`. Release notes for all 10 locales
-are in `docs/store/release-notes-1.0.0.txt`, each validated under Play's
-500-char limit.
+`c9ba46a`). Build **versionCode 6** (`9a942935`) was submitted with release name
+`1.0.0` — sha256 `89fa3674…`, `appVersion 1.0.0`, `runtimeVersion 1.0.0`, built
+from `c9ba46a`. Release notes for all 10 locales are in
+`docs/store/release-notes-1.0.0.txt`, each validated under Play's 500-char limit.
 
 Verified before submitting (`scripts/verify_aab_ad_ids.py /tmp/vc6.aab`, exit 0):
 real rewarded unit present, real app id present, Supabase control present.
@@ -34,7 +46,11 @@ re-confirms the identity-churn fix (durable session + single-flight
 `ensureAnonSession()`) is holding. Repeat earning works, and the daily cap of 5
 is not yet reached, so nothing is being silently refused.
 
-### Track state after this submission
+### Historical track state after the 1.0.0 submission (superseded)
+
+The following table was true before the production rollout and is retained for
+the audit trail. It is not current Play state; the current state is the
+`Current state` section above and `node scripts/play_state.js`.
 
 | track | release | versionCodes | status |
 |---|---|---|---|
@@ -62,7 +78,10 @@ runtime `0.1.0` and will therefore never see another OTA.
 Do not "fix" a 0.1.0 device by pushing an OTA; it cannot see it. Install the new
 build instead.
 
-### Remaining steps
+### Historical remaining steps (superseded)
+
+These were the next actions before vc6 was rolled out. Do not execute this list
+as a current blocker list; use `docs/POST_RELEASE_WRAPUP.md` instead.
 
 1. **[owner]** Roll out the vc6 `1.0.0` draft on internal (API cannot; Console
    only). Until then testers stay on vc5.
@@ -174,7 +193,11 @@ inventory needs an AdMob app + rewarded unit that do not exist yet. Do not
 
 ---
 
-## THE ORDERED PATH FROM HERE
+## THE ORDERED PATH FROM HERE — historical launch record
+
+This section records the original 1.0.0 launch sequence. Items marked complete
+or pending here must be rechecked against Play/AdMob before reuse. The current
+repeatable procedure is `docs/NEW_APP_PUBLISHING.md`.
 
 Ordering matters — each step needs an artifact from the one before. Steps marked
 **[owner]** cannot be automated from a shell; everything else can.
@@ -220,7 +243,8 @@ Console content gates**, and the **paid-ad confirmation on hardware**.
    ```
    `true` here means the build serves unpaid test ads.
 
-5. **Push the store listing copy.** Short + full descriptions are still **empty**
+5. **Historical note:** at the time of this original checklist revision, the
+   listing copy was still **empty**
    in Play. The copy is written for **all ten locales** (`docs/STORE_LISTING.md`
    for en-US, `docs/store-listings/<locale>.md` for the rest) and
    `node scripts/push_play_listings.js` stages all ten against the live API
@@ -463,10 +487,9 @@ set up, retained because it is the recovery procedure if the key is rotated:
    *Releases: create and edit, release to testing tracks*) on the app.
 5. Save the JSON to `.secrets/play-service-account.json`.
 6. Verify with `node scripts/verify_play_credential.js` before spending a real
-   build. **There is no `eas submit --dry-run`** — that flag does not exist and
-   this checklist previously named it in error. `eas submit` has no no-op mode, so
-   the script talks to the Play API directly (opens and deletes an edit; uploads
-   nothing). See `docs/PLAY_SERVICE_ACCOUNT.md` §6.
+   build. The EAS submit command has no dry-run mode; the verification script
+   talks to the Play API directly (opens and deletes an edit; uploads nothing).
+   See `docs/PLAY_SERVICE_ACCOUNT.md` §6.
 
 **Two ordering traps.** The app record must exist in Play Console *before* the
 service account can be granted permission on it. And the **very first** AAB for a

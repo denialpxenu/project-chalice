@@ -159,11 +159,21 @@ const api = (token, method, p, payload) =>
       return;
     }
 
+    /**
+     * The release NAME must come from app.json, never a literal.
+     *
+     * This was hardcoded '0.1.0' and would have relabelled a 1.0.0 build as
+     * 0.1.0 on the track -- Play shows this string to testers and it is what the
+     * release is called forever. A version bump in app.json has to propagate
+     * here or the two disagree silently, with the wrong one winning.
+     */
+    const releaseName = require('../app.json').expo.version;
+
     const put = await api(token, 'PUT', `/edits/${id}/tracks/internal`, {
       track: 'internal',
       releases: [
         {
-          name: '0.1.0',
+          name: releaseName,
           versionCodes: [String(target)],
           status: 'completed',
         },

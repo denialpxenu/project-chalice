@@ -1,32 +1,34 @@
 /**
- * Sound effects.
+ * Failure-safe game sound effects.
  *
- * WHY THIS IS DELIBERATELY MINIMAL
- * --------------------------------
- * `expo-audio` is a native module and this file is reachable from the launch
- * import graph, so it is loaded lazily inside try/catch exactly like the Supabase
- * client (see src/net/vesselClient.ts). Every function here is a no-op when the
- * module is unavailable — audio must never be able to take the app down.
- *
- * RATE LIMITING IS NOT OPTIONAL. The player taps DROP rapidly (aggressive tap
- * testing is expected), and reconcile() can add dozens of marbles in one tick.
- * Firing a sound per marble would allocate dozens of players per second, which
- * both distorts audibly and leaks native handles. `minIntervalMs` collapses a
- * burst into a single audible hit.
+ * `expo-audio` is native. It is intentionally required only after gameplay asks
+ * for a cue, so a bad/missing native backend cannot break app launch. Players
+ * are cached one-per-cue: rapid drops are already limited to 80 ms and must not
+ * allocate native handles per tap.
  */
 
 type SoundKey = 'drop' | 'levelComplete';
+type AudioPlayer = {
+  seekTo: (seconds: number) => void;
+  play: () => void;
+  release?: () => void;
+};
+type CreateAudioPlayer = (source: number) => AudioPlayer;
 
 /** Minimum gap between two plays of the same key. */
 const MIN_INTERVAL_MS: Record<SoundKey, number> = {
-  // ~12 drops/sec ceiling. Faster than this is inaudible as distinct hits.
   drop: 80,
-  // Level completion is a single event; guard only against duplicate triggers.
   levelComplete: 1500,
 };
 
-const lastPlayed: Record<string, number> = {};
+// Metro bundles these assets while the native implementation stays lazy.
+const SOURCES: Record<SoundKey, number> = {
+  drop: require('../../assets/audio/drop.wav'),
+  levelComplete: require('../../assets/audio/level-complete.wav'),
+};
 
+const lastPlayed: Partial<Record<SoundKey, number>> = {};
+const players: Partial<Record<SoundKey, AudioPlayer>> = {};
 let enabled = true;
 
 /** Set by the settings store whenever the player toggles sound. */
@@ -36,14 +38,8 @@ export const setSoundEnabled = (on: boolean): void => {
 
 export const isSoundEnabled = (): boolean => enabled;
 
-/**
- * True when a play request should be allowed through right now.
- * Exported for testing — the rate limiter is the part with real logic.
- */
-export const shouldPlay = (
-  key: SoundKey,
-  now: number = Date.now(),
-): boolean => {
+/** True when a play request should be allowed through right now. */
+export const shouldPlay = (key: SoundKey, now: number = Date.now()): boolean => {
   if (!enabled) return false;
   const last = lastPlayed[key];
   if (last !== undefined && now - last < MIN_INTERVAL_MS[key]) return false;
@@ -52,20 +48,37 @@ export const shouldPlay = (
 };
 
 /**
- * Play a sound effect.
- *
- * NO-OP BY DESIGN FOR NOW: there are no bundled audio assets yet, and shipping
- * silent-but-wired beats shipping a toggle that controls nothing. The rate
- * limiter and the enable flag are fully live and tested, so adding assets later
- * is a one-line change here with no behavioural risk to the toggle.
+ * Play a cue. Any native/module/player failure is contained: feedback must
+ * never crash launch or gameplay, and a later request can retry construction.
  */
 export const play = (key: SoundKey): void => {
   if (!shouldPlay(key)) return;
-  // Intentionally empty until audio assets land.
+  try {
+    let player = players[key];
+    if (!player) {
+      const audio = require('expo-audio') as { createAudioPlayer: CreateAudioPlayer };
+      player = audio.createAudioPlayer(SOURCES[key]);
+      players[key] = player;
+    }
+    player.seekTo(0);
+    player.play();
+  } catch (error) {
+    // Intentionally non-fatal: native audio is optional feedback.
+    console.warn(`[audio] ${key} playback unavailable`, error);
+    delete players[key];
+  }
 };
 
-/** Test seam. */
+/** Test seam. Releases any player allocated by the test process. */
 export const __resetSoundForTests = (): void => {
   enabled = true;
-  for (const k of Object.keys(lastPlayed)) delete lastPlayed[k];
+  for (const key of Object.keys(lastPlayed) as SoundKey[]) delete lastPlayed[key];
+  for (const key of Object.keys(players) as SoundKey[]) {
+    try {
+      players[key]?.release?.();
+    } catch {
+      // Test cleanup must be as safe as runtime failure handling.
+    }
+    delete players[key];
+  }
 };

@@ -1,0 +1,70 @@
+<en-US>
+Version 1.1.0
+
+- Added optional sound effects for dropping a marble and completing a vessel.
+- Sound can be turned on or off in Settings.
+- Sound feedback is local, optional, and never affects play or progression.
+</en-US>
+<de-DE>
+Version 1.1.0
+
+- Optionale Soundeffekte für das Fallenlassen einer Murmel und das Abschließen eines Gefäßes hinzugefügt.
+- Sound kann in den Einstellungen ein- oder ausgeschaltet werden.
+- Das Sound-Feedback ist lokal, optional und beeinflusst weder Spiel noch Fortschritt.
+</de-DE>
+<es-419>
+Versión 1.1.0
+
+- Se agregaron efectos de sonido opcionales al soltar una canica y completar una vasija.
+- El sonido se puede activar o desactivar en Configuración.
+- El sonido es local y opcional; no afecta el juego ni el progreso.
+</es-419>
+<fr-FR>
+Version 1.1.0
+
+- Ajout d'effets sonores facultatifs pour déposer une bille et terminer un vase.
+- Le son peut être activé ou désactivé dans les réglages.
+- Le retour sonore est local et facultatif : il n'affecte ni le jeu ni la progression.
+</fr-FR>
+<hi-IN>
+संस्करण 1.1.0
+
+- कंचा डालने और पात्र पूरा होने के लिए वैकल्पिक ध्वनि प्रभाव जोड़े गए हैं।
+- सेटिंग्स में ध्वनि को चालू या बंद किया जा सकता है।
+- ध्वनि स्थानीय और वैकल्पिक है; इससे खेल या प्रगति प्रभावित नहीं होती।
+</hi-IN>
+<id>
+Versi 1.1.0
+
+- Menambahkan efek suara opsional saat menjatuhkan kelereng dan menyelesaikan bejana.
+- Suara dapat dinyalakan atau dimatikan di Pengaturan.
+- Umpan balik suara bersifat lokal dan opsional; tidak memengaruhi permainan atau progres.
+</id>
+<ja-JP>
+バージョン 1.1.0
+
+・ビー玉を落とす時と器を完成させた時の任意の効果音を追加しました。
+・設定からサウンドのオンとオフを切り替えられます。
+・サウンドは端末内のみの任意機能で、プレイや進行には影響しません。
+</ja-JP>
+<ko-KR>
+버전 1.1.0
+
+· 구슬을 떨어뜨리거나 유리병을 완성할 때 선택적으로 재생되는 효과음을 추가했습니다.
+· 설정에서 소리를 켜거나 끌 수 있습니다.
+· 소리 피드백은 기기 내 선택 기능이며 플레이나 진행에 영향을 주지 않습니다.
+</ko-KR>
+<pt-BR>
+Versão 1.1.0
+
+- Adicionados efeitos sonoros opcionais ao soltar uma bolinha e concluir uma vasilha.
+- O som pode ser ligado ou desligado em Configurações.
+- O retorno sonoro é local e opcional; não afeta a jogabilidade nem o progresso.
+</pt-BR>
+<ru-RU>
+Версия 1.1.0
+
+— Добавлены необязательные звуковые эффекты для броска шарика и завершения сосуда.
+— Звук можно включить или выключить в настройках.
+— Звуковая обратная связь локальна и необязательна: она не влияет на игру и прогресс.
+</ru-RU>

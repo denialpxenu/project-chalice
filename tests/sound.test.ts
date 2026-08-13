@@ -7,7 +7,16 @@ import {
 } from '../src/audio/sound';
 
 describe('sound', () => {
-  beforeEach(() => __resetSoundForTests());
+  let warn: jest.SpyInstance;
+
+  beforeEach(() => {
+    __resetSoundForTests();
+    // Jest has no native Expo audio bridge. Runtime failures are deliberately
+    // contained; the backend suite covers player calls with a mock.
+    warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => warn.mockRestore());
 
   it('is enabled by default', () => {
     expect(isSoundEnabled()).toBe(true);

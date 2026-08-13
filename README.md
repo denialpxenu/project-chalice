@@ -8,7 +8,7 @@ Spun out from Project Marbles to explore:
 - Marble type system (normal / multiplier / exploder / eraser)
 - Real-time shared sessions via Supabase Realtime
 
-**Status:** Phase 0 — scaffolding. See `.hermes/plans/` for the architecture roadmap.
+**Status:** Version 1.1.0 is on Google Play internal testing. See `docs/MARBLE_UNIVERSE_SUMMARY.md` for the product summary and milestone timeline; `docs/NEW_APP_PUBLISHING.md` and `docs/POST_RELEASE_WRAPUP.md` define the release process.
 
 ## Run It
 

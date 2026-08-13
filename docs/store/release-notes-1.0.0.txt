@@ -1,0 +1,100 @@
+<en-US>
+First release.
+
+- One shared vessel. Every player drops marbles into the same glass at the same level.
+- 3D physics — marbles roll, collide and settle. Tilt your phone and the vessel responds.
+- Create a private vessel and share the code.
+- No account required.
+- Earn tokens to unlock marble, glass and pedestal skins. Optional rewarded videos give a few extra. Ads are never required to progress.
+- Available in 10 languages.
+</en-US>
+<de-DE>
+Erste Version.
+
+- Ein gemeinsames Gefäß. Alle Spieler werfen Murmeln in dasselbe Glas, auf derselben Stufe.
+- 3D-Physik — Murmeln rollen, stoßen zusammen und kommen zur Ruhe. Neige dein Telefon, und das Gefäß reagiert.
+- Erstelle ein privates Gefäß und teile den Code.
+- Kein Konto erforderlich.
+- Verdiene Token für Skins von Murmeln, Glas und Sockel. Optionale Videos bringen ein paar zusätzliche. Werbung ist nie zum Fortschritt nötig.
+- In 10 Sprachen verfügbar.
+</de-DE>
+<es-419>
+Primera versión.
+
+- Una vasija compartida. Todos los jugadores tiran canicas al mismo recipiente, en el mismo nivel.
+- Física 3D: las canicas ruedan, chocan y se asientan. Inclina el teléfono y la vasija responde.
+- Crea una vasija privada y comparte el código.
+- No se requiere cuenta.
+- Gana fichas para desbloquear aspectos de canicas, vidrio y pedestal. Los videos opcionales dan algunas más. Los anuncios nunca son necesarios para avanzar.
+- Disponible en 10 idiomas.
+</es-419>
+<fr-FR>
+Première version.
+
+- Un vase partagé. Tous les joueurs lâchent des billes dans le même verre, au même niveau.
+- Physique 3D : les billes roulent, se heurtent et se stabilisent. Inclinez le téléphone et le vase réagit.
+- Créez un vase privé et partagez le code.
+- Aucun compte requis.
+- Gagnez des jetons pour débloquer des apparences de billes, de verre et de socle. Les vidéos facultatives en donnent quelques-uns de plus. La publicité n'est jamais requise pour avancer.
+- Disponible en 10 langues.
+</fr-FR>
+<hi-IN>
+पहला रिलीज़।
+
+- एक साझा पात्र। हर खिलाड़ी उसी गिलास में, उसी लेवल पर कंचे डालता है।
+- 3D फ़िज़िक्स — कंचे लुढ़कते हैं, टकराते हैं और जम जाते हैं। फ़ोन झुकाएँ और पात्र प्रतिक्रिया देता है।
+- निजी पात्र बनाएँ और कोड साझा करें।
+- खाते की ज़रूरत नहीं।
+- कंचों, गिलास और आधार की स्किन खोलने के लिए टोकन कमाएँ। वैकल्पिक वीडियो से कुछ अतिरिक्त मिलते हैं। आगे बढ़ने के लिए विज्ञापन कभी ज़रूरी नहीं हैं।
+- 10 भाषाओं में उपलब्ध।
+</hi-IN>
+<id>
+Rilis pertama.
+
+- Satu bejana bersama. Semua pemain menjatuhkan kelereng ke gelas yang sama, di level yang sama.
+- Fisika 3D — kelereng menggelinding, bertumbukan, dan mengendap. Miringkan ponsel dan bejana ikut merespons.
+- Buat bejana pribadi dan bagikan kodenya.
+- Tidak perlu akun.
+- Kumpulkan token untuk membuka skin kelereng, gelas, dan alas. Video opsional memberi beberapa tambahan. Iklan tidak pernah diperlukan untuk maju.
+- Tersedia dalam 10 bahasa.
+</id>
+<ja-JP>
+最初のリリースです。
+
+・みんなの器はひとつ。すべてのプレイヤーが同じ器に、同じレベルでビー玉を入れます。
+・3D物理演算 — ビー玉が転がり、ぶつかり、積み上がります。端末を傾けると器も反応します。
+・非公開の器を作って、コードを共有できます。
+・アカウント登録は不要です。
+・トークンを集めて、ビー玉・ガラス・台座のスキンを解放できます。任意の動画視聴で少し多めに獲得できます。広告は進行に必要ありません。
+・10言語に対応。
+</ja-JP>
+<ko-KR>
+첫 번째 출시입니다.
+
+· 함께 쓰는 유리병 하나. 모든 플레이어가 같은 병에, 같은 레벨에서 구슬을 넣습니다.
+· 3D 물리 — 구슬이 구르고, 부딪히고, 쌓입니다. 기기를 기울이면 유리병도 반응합니다.
+· 비공개 유리병을 만들고 코드를 공유할 수 있습니다.
+· 계정이 필요하지 않습니다.
+· 토큰을 모아 구슬, 유리, 받침대 스킨을 해제하세요. 선택적 동영상 시청으로 조금 더 받을 수 있습니다. 진행에 광고는 필요하지 않습니다.
+· 10개 언어를 지원합니다.
+</ko-KR>
+<pt-BR>
+Primeira versão.
+
+- Uma vasilha compartilhada. Todos os jogadores soltam bolinhas de gude no mesmo vidro, no mesmo nível.
+- Física 3D: as bolinhas rolam, colidem e se acomodam. Incline o telefone e a vasilha responde.
+- Crie uma vasilha privada e compartilhe o código.
+- Não é necessário ter conta.
+- Ganhe fichas para desbloquear aparências de bolinhas, vidro e pedestal. Vídeos opcionais dão algumas a mais. Anúncios nunca são necessários para avançar.
+- Disponível em 10 idiomas.
+</pt-BR>
+<ru-RU>
+Первый выпуск.
+
+— Один общий сосуд. Все игроки бросают шарики в один и тот же сосуд, на одном уровне.
+— 3D-физика: шарики катятся, сталкиваются и укладываются. Наклоните телефон — сосуд отреагирует.
+— Создайте частный сосуд и поделитесь кодом.
+— Аккаунт не нужен.
+— Собирайте жетоны, чтобы открывать скины шариков, стекла и подставки. За необязательные видео можно получить немного больше. Реклама никогда не требуется для прогресса.
+— Доступно на 10 языках.
+</ru-RU>

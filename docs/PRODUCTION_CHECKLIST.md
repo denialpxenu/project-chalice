@@ -7,6 +7,46 @@ monetisation is *supposed* to be. This file tracks only what remains to ship it.
 
 ---
 
+## 1.0.0 RELEASE IN FLIGHT
+
+Version bumped `0.1.0` → `1.0.0` in `app.json` + `package.json` (commit
+`c9ba46a`). Build **versionCode 6** (`9a942935`) queued from that commit for the
+production track. Release notes for all 10 locales are in
+`docs/store/release-notes-1.0.0.txt`, each validated under Play's 500-char limit.
+
+### The version bump breaks OTA continuity — this is intended
+
+`runtimeVersion.policy` is `appVersion`, so the runtime moves `0.1.0` → `1.0.0`.
+**Every update group already published to the `production` branch sits at runtime
+`0.1.0` and is therefore invisible to a 1.0.0 binary.** Consequences:
+
+- installed vc4/vc5 builds will **not** receive OTAs published from `c9ba46a` on;
+- the new binary must carry the fixes **natively**, which it does — the
+  `MU_Ad_Reward` unit id and the `custom_data` SSV fallback are both compiled in
+  at build time, not delivered by update.
+
+Do not "fix" a 0.1.0 device by pushing an OTA; it cannot see it. Install the new
+build instead.
+
+### Order of operations from here
+
+1. Build vc6 finishes.
+2. **`python3 scripts/verify_aab_ad_ids.py <vc6.aab>`** — must exit 0. Not
+   optional: vc4 was one command from promotion while carrying an ad unit with no
+   SSV URL, and neither Play nor EAS hints at it.
+3. Submit to internal, then confirm the upload by reading the tracks API rather
+   than trusting the CLI's success message.
+4. **Install vc6 and watch ONE ad. Confirm a new `ad_reward_grants` row.** This
+   is the only gate that is revenue; the previous three can all pass while
+   nothing is ever paid.
+5. Only then promote to production.
+
+`scripts/promote_internal.js` now reads the release name from `app.json`. It was
+hardcoded `'0.1.0'` and would have labelled the 1.0.0 release as 0.1.0 on the
+track — permanently, since Play shows that string to testers.
+
+---
+
 ## 2026-08-12: THE REWARD LOOP IS PROVEN. First real grant row.
 
 `ad_reward_grants` has its first row from a live, signature-verified AdMob

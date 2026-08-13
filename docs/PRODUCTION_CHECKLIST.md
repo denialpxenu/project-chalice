@@ -10,9 +10,43 @@ monetisation is *supposed* to be. This file tracks only what remains to ship it.
 ## 1.0.0 RELEASE IN FLIGHT
 
 Version bumped `0.1.0` → `1.0.0` in `app.json` + `package.json` (commit
-`c9ba46a`). Build **versionCode 6** (`9a942935`) queued from that commit for the
-production track. Release notes for all 10 locales are in
-`docs/store/release-notes-1.0.0.txt`, each validated under Play's 500-char limit.
+`c9ba46a`). Build **versionCode 6** (`9a942935`) is **on the internal track as
+release name `1.0.0`, status `draft`** — sha256 `89fa3674…`, `appVersion 1.0.0`,
+`runtimeVersion 1.0.0`, built from `c9ba46a`. Release notes for all 10 locales
+are in `docs/store/release-notes-1.0.0.txt`, each validated under Play's
+500-char limit.
+
+Verified before submitting (`scripts/verify_aab_ad_ids.py /tmp/vc6.aab`, exit 0):
+real rewarded unit present, real app id present, Supabase control present.
+Verified after submitting by reading the Play tracks API, not the CLI's
+"All done!".
+
+### Reward loop: THREE grant rows, one stable user
+
+```
+id 21  b49914f3  10 tokens  2026-08-13 00:30:10Z
+id 20  b49914f3  10 tokens  2026-08-13 00:29:28Z
+id 19  b49914f3  10 tokens  2026-08-12 22:24:20Z
+```
+
+Same `user_id` across all three and across a ~2h gap, which independently
+re-confirms the identity-churn fix (durable session + single-flight
+`ensureAnonSession()`) is holding. Repeat earning works, and the daily cap of 5
+is not yet reached, so nothing is being silently refused.
+
+### Track state after this submission
+
+| track | release | versionCodes | status |
+|---|---|---|---|
+| internal | **1.0.0** | **6** | **draft** |
+| internal | 0.2.0 | 5 | completed |
+| alpha | 0.1.0 | 2 | draft |
+| production | — | none | no releases |
+
+vc5 was renamed `0.2.0` and set `completed` in the Console; vc4 is gone from the
+track. **Testers currently receive vc5 (`0.2.0`) until the vc6 draft is rolled
+out** — vc5 does carry the correct `MU_Ad_Reward` unit, so it can pay, but it is
+runtime `0.1.0` and will therefore never see another OTA.
 
 ### The version bump breaks OTA continuity — this is intended
 
@@ -28,18 +62,17 @@ production track. Release notes for all 10 locales are in
 Do not "fix" a 0.1.0 device by pushing an OTA; it cannot see it. Install the new
 build instead.
 
-### Order of operations from here
+### Remaining steps
 
-1. Build vc6 finishes.
-2. **`python3 scripts/verify_aab_ad_ids.py <vc6.aab>`** — must exit 0. Not
-   optional: vc4 was one command from promotion while carrying an ad unit with no
-   SSV URL, and neither Play nor EAS hints at it.
-3. Submit to internal, then confirm the upload by reading the tracks API rather
-   than trusting the CLI's success message.
-4. **Install vc6 and watch ONE ad. Confirm a new `ad_reward_grants` row.** This
-   is the only gate that is revenue; the previous three can all pass while
-   nothing is ever paid.
-5. Only then promote to production.
+1. **[owner]** Roll out the vc6 `1.0.0` draft on internal (API cannot; Console
+   only). Until then testers stay on vc5.
+2. **Install vc6 and watch ONE ad. Confirm grant row #22.** The three rows above
+   were all earned on an OTA'd bundle at runtime `0.1.0` — vc6 is a *different
+   artifact* and its reward path has never been exercised. This is the only gate
+   that is revenue.
+3. **[owner]** Paste `docs/store/release-notes-1.0.0.txt` into the production
+   release's release-notes fields.
+4. Promote vc6 to production only after step 2 passes.
 
 `scripts/promote_internal.js` now reads the release name from `app.json`. It was
 hardcoded `'0.1.0'` and would have labelled the 1.0.0 release as 0.1.0 on the

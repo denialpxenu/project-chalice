@@ -154,8 +154,7 @@ export function SettingsMenu({
           <View style={styles.rowLabelWrap}>
             <Text style={styles.rowLabel}>{t('settings.reduceGraphics')}</Text>
             <Text style={styles.rowHint}>
-              Turns off shadows and lowers detail. Use this when the frame rate
-              drops at high marble counts.
+              {t('settings.graphicsHint')}
             </Text>
           </View>
           <Switch
@@ -171,7 +170,7 @@ export function SettingsMenu({
         <View style={styles.row}>
           <View style={styles.rowLabelWrap}>
             <Text style={styles.rowLabel}>{t('settings.sound')}</Text>
-            <Text style={styles.rowHint}>Marble drop and level effects.</Text>
+            <Text style={styles.rowHint}>{t('settings.soundHint')}</Text>
           </View>
           <Switch
             value={soundEnabled}
@@ -300,7 +299,7 @@ export function SettingsMenu({
                 style={styles.languageBtn}
                 onPress={() => setLangOpen(true)}
                 accessibilityRole="button"
-                accessibilityLabel={`${t('settings.language')}: ${currentLanguageLabel}`}
+                accessibilityLabel={t('settings.languageA11y', { language: currentLanguageLabel })}
                 testID="settings-language-btn"
               >
                 <Text style={styles.compactLabel}>{t('settings.language')}</Text>

@@ -89,13 +89,9 @@ export const AdOfferSheet: React.FC<AdOfferSheetProps> = ({
       {/* No onPress on the backdrop: an accidental tap outside must not count
           as a decision either way. The player uses the buttons. */}
       <View style={styles.sheet}>
-        <Text style={styles.eyebrow}>BEFORE LEVEL {Math.max(1, Math.floor(level))}</Text>
-        <Text style={styles.title}>Watch an ad for tokens?</Text>
-        <Text style={styles.body}>
-          Earn up to {AD_REWARD_TOKENS} tokens for one short video. Tokens unlock
-          skins and vessels. Entirely optional — the level plays the same either
-          way.
-        </Text>
+        <Text style={styles.eyebrow}>{t('ad.beforeLevel', { level: Math.max(1, Math.floor(level)) })}</Text>
+        <Text style={styles.title}>{t('ad.question')}</Text>
+        <Text style={styles.body}>{t('ad.description', { tokens: AD_REWARD_TOKENS })}</Text>
 
         {typeof remainingToday === 'number' && remainingToday > 0 && (
           <Text style={styles.meta} testID="ad-offer-remaining">
@@ -121,7 +117,7 @@ export const AdOfferSheet: React.FC<AdOfferSheetProps> = ({
             accessibilityLabel={t('ad.declineA11y')}
             testID="ad-offer-decline"
           >
-            <Text style={styles.declineText}>NO THANKS</Text>
+            <Text style={styles.declineText}>{t('ad.decline')}</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -129,7 +125,7 @@ export const AdOfferSheet: React.FC<AdOfferSheetProps> = ({
             onPress={onWatch}
             disabled={busy}
             accessibilityRole="button"
-            accessibilityLabel={`Watch an ad to earn up to ${AD_REWARD_TOKENS} tokens`}
+            accessibilityLabel={t('ad.watchA11y', { tokens: AD_REWARD_TOKENS })}
             testID="ad-offer-watch"
           >
             {busy ? (

@@ -9,7 +9,6 @@ import {
 import { submitGuess, type GuessOptions } from '../net/vesselClient';
 import {
   formatBucketLabel,
-  GUESS_WINDOW_CLOSED,
   GUESS_REFUSAL_DISMISS_MS,
 } from '../game/guessFlow';
 import { MAX_REWARD } from '../game/guessing';
@@ -132,7 +131,7 @@ export function GuessPicker({
        * player cannot resolve. SKIP still works during the delay for anyone who
        * does not want to wait.
        */
-      setError(GUESS_WINDOW_CLOSED);
+      setError(t('guess.windowClosed'));
       setSelected(null);
       if (dismissTimer.current) clearTimeout(dismissTimer.current);
       dismissTimer.current = setTimeout(() => {
@@ -140,7 +139,7 @@ export function GuessPicker({
         onCloseRef.current();
       }, GUESS_REFUSAL_DISMISS_MS);
     },
-    [busy, worldId, onClose, onGuessed],
+    [busy, worldId, onClose, onGuessed, t],
   );
 
   if (!visible || !options) return null;
@@ -149,11 +148,8 @@ export function GuessPicker({
     <View style={styles.backdrop} testID="guess-picker">
       <View style={styles.sheet}>
         <Text style={styles.eyebrow}>{t('hud.level', { level: options.level })}</Text>
-        <Text style={styles.title}>How many marbles will it take?</Text>
-        <Text style={styles.sub}>
-          Guess the range. Closest guess earns up to {MAX_REWARD} tokens — the
-          reveal comes when the vessel fills.
-        </Text>
+        <Text style={styles.title}>{t('guess.question')}</Text>
+        <Text style={styles.sub}>{t('guess.description', { tokens: MAX_REWARD })}</Text>
 
         {error && (
           <Text style={styles.error} testID="guess-error">
@@ -171,7 +167,7 @@ export function GuessPicker({
                 onPress={() => void choose(b.index)}
                 disabled={busy}
                 testID={`bucket-${b.index}`}
-                accessibilityLabel={`Guess ${formatBucketLabel(b)} marbles`}
+                accessibilityLabel={t('guess.bucketA11y', { range: formatBucketLabel(b) })}
               >
                 <Text style={[styles.bucketText, isSel && styles.bucketTextSel]}>
                   {formatBucketLabel(b)}
@@ -190,7 +186,7 @@ export function GuessPicker({
           testID="guess-skip"
           accessibilityLabel={t('guess.skipA11y')}
         >
-          <Text style={styles.skipText}>SKIP · JUST PLAY</Text>
+          <Text style={styles.skipText}>{t('guess.skip')}</Text>
         </TouchableOpacity>
       </View>
     </View>

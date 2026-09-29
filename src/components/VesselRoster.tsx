@@ -125,7 +125,7 @@ export function VesselRoster({ visible, onClose, worldId }: VesselRosterProps) {
             </Text>
             {info && (
               <Text style={styles.subtitle}>
-                Level {info.level} · {formatShareCode(info.shareCode)}
+                {t('vessel.rosterLevel', { level: info.level, code: formatShareCode(info.shareCode) })}
               </Text>
             )}
           </View>
@@ -147,8 +147,7 @@ export function VesselRoster({ visible, onClose, worldId }: VesselRosterProps) {
             <ScrollView style={styles.list} testID="roster-list">
               {rows.length === 0 && (
                 <Text style={styles.empty}>
-                  Nobody has dropped a marble into this generation yet. Share your
-                  code — you will need help past level 6.
+                  {t('vessel.rosterEmpty')}
                 </Text>
               )}
               {rows.map((r, i) => (
@@ -159,7 +158,7 @@ export function VesselRoster({ visible, onClose, worldId }: VesselRosterProps) {
                   <Text style={styles.rank}>{i + 1}</Text>
                   <Text style={[styles.name, r.isMe && styles.nameMe]} numberOfLines={1}>
                     {r.displayName}
-                    {r.isMe ? '  (you)' : ''}
+                    {r.isMe ? `  ${t('vessel.you')}` : ''}
                   </Text>
                   <Text style={styles.amount}>{r.amount}</Text>
                 </View>
@@ -196,8 +195,7 @@ export function VesselRoster({ visible, onClose, worldId }: VesselRosterProps) {
 
             {!ownerToken && info && (
               <Text style={styles.notOwner}>
-                {info.isPublic ? 'Listed publicly' : 'Private vessel'} · only the
-                creator can change this
+                {t(info.isPublic ? 'vessel.notOwnerPublic' : 'vessel.notOwnerPrivate')}
               </Text>
             )}
 

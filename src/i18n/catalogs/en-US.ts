@@ -34,6 +34,8 @@ export const EN = {
   'action.close': 'Close',
   'action.create': 'CREATE VESSEL',
   'action.join': 'JOIN WITH CODE',
+  'action.back': 'Back',
+  'action.enterVessel': 'ENTER VESSEL',
 
   // ---- HUD ----
   'hud.full': 'FULL!', // LEN: overlay chip, keep very short
@@ -44,6 +46,12 @@ export const EN = {
   'hud.returnA11y': 'Return to shared vessel',
   'hud.shopA11y': 'Tokens: {n}. Open the skin shop',
   'hud.skinsA11y': 'Open skins',
+  'hud.levelLabel': 'LEVEL',
+  'hud.fillCount': '· {count} in',
+  'hud.sharedVessel': 'shared vessel',
+  'hud.sent': '{count} sent',
+  'hud.fullNext': 'VESSEL FULL · NEXT',
+  'hud.previewRejoin': 'PREVIEW · TAP TO REJOIN',
 
   // ---- Vessel creation / joining ----
   'vessel.shared': 'Shared Vessel',
@@ -57,6 +65,19 @@ export const EN = {
   'vessel.privateHint': 'Only people with the code can join.',
   'vessel.findableHint': 'Anyone can find this vessel in the public list.',
   'vessel.noContributors': 'No contributors yet',
+  'vessel.newTitle': 'New Vessel',
+  'vessel.createdTitle': 'Vessel Created',
+  'vessel.joinTitle': 'Join a Vessel',
+  'vessel.shareCodeHint': 'Share this code so others can drop marbles in. You will need them.',
+  'vessel.ownershipWarning': 'Warning: secure storage is unavailable, so ownership of this vessel will be lost when the app restarts. You will not be able to rename or unlist it.',
+  'vessel.publicListTitle': 'Public vessels',
+  'vessel.publicListEmpty': 'No public vessels yet. Create one and list it.',
+  'vessel.rosterEmpty': 'Nobody has dropped a marble into this generation yet. Share your code — you will need help past level 6.',
+  'vessel.notOwnerPublic': 'Listed publicly · only the creator can change this',
+  'vessel.notOwnerPrivate': 'Private vessel · only the creator can change this',
+  'vessel.you': '(you)',
+  'vessel.listEntry': 'Level {level} · {marbles}',
+  'vessel.rosterLevel': 'Level {level} · {code}',
 
   // ---- Vessel errors. Each names what did NOT happen, so the player knows
   //      whether to retry. Never collapse these into one generic message. ----
@@ -80,6 +101,13 @@ export const EN = {
   'guess.noTokens': 'No tokens this time',
   'guess.skipA11y': 'Skip guessing and start the level',
   'guess.continueA11y': 'Continue to the next generation',
+  'guess.question': 'How many marbles will it take?',
+  'guess.description': 'Guess the range. Closest guess earns up to {tokens} tokens — the reveal comes when the vessel fills.',
+  'guess.windowClosed': 'Guessing closed — marbles have already been dropped into this vessel.',
+  'guess.bucketA11y': 'Guess {range} marbles',
+  'guess.skip': 'SKIP · JUST PLAY',
+  'guess.levelComplete': 'LEVEL {level} COMPLETE',
+  'guess.nextGeneration': 'NEXT GENERATION',
 
   // ---- Settings ----
   'settings.title': 'Settings',
@@ -91,6 +119,9 @@ export const EN = {
   'settings.languageBack': 'Back',
   'settings.language': 'Language',
   'settings.languageSystem': 'System default',
+  'settings.graphicsHint': 'Turns off shadows and lowers detail. Use this when the frame rate drops at high marble counts.',
+  'settings.soundHint': 'Marble drop and level effects.',
+  'settings.languageA11y': 'Language: {language}',
 
   // ---- Skins ----
   'skins.title': 'SKINS',
@@ -112,12 +143,37 @@ export const EN = {
   'skins.err.apply': 'Could not apply that skin. Your vessel is unchanged.',
   'skins.unlocked': '{name} unlocked.',
   'skins.nowWorn': '{name} is now on your vessel.',
+  'skins.err.insufficientBalance': 'Not enough tokens — this costs {price} and you have {balance}.',
+  'skins.err.insufficient': 'Not enough tokens — this costs {price}.',
+  'skins.buy': 'BUY',
+  'skins.buyA11y': 'Buy {name}',
+  'skins.wearA11y': 'Wear {name}',
+  'skins.nonOwnerHint': "You can buy skins on any vessel. Applying them is up to the vessel's owner.",
+  'skins.name.classic_amber': 'Classic Amber',
+  'skins.name.frosted_pearl': 'Frosted Pearl',
+  'skins.name.cobalt_swirl': 'Cobalt Swirl',
+  'skins.name.molten_core': 'Molten Core',
+  'skins.name.galaxy_shard': 'Galaxy Shard',
+  'skins.name.clear_glass': 'Clear Glass',
+  'skins.name.sea_glass': 'Sea Glass',
+  'skins.name.smoked_quartz': 'Smoked Quartz',
+  'skins.name.stone_plinth': 'Stone Plinth',
+  'skins.name.sandstone_plinth': 'Sandstone Plinth',
+  'skins.name.obsidian_plinth': 'Obsidian Plinth',
+  'skins.name.dune_dusk': 'Dune Dusk',
+  'skins.name.red_mesa': 'Red Mesa',
+  'skins.name.salt_flats': 'Salt Flats',
 
   // ---- Rewarded ads ----
   // Wording rationale lives in src/ads/adOfferCopy.ts and applies to every
   // locale: `capped` and `dismissed` are NOT errors and must not read as faults.
   'ad.watch': 'WATCH · +{tokens}',
   'ad.declineA11y': 'No thanks, continue without an ad',
+  'ad.beforeLevel': 'BEFORE LEVEL {level}',
+  'ad.question': 'Watch an ad for tokens?',
+  'ad.description': 'Earn up to {tokens} tokens for one short video. Tokens unlock skins and vessels. Entirely optional — the level plays the same either way.',
+  'ad.decline': 'NO THANKS',
+  'ad.watchA11y': 'Watch an ad to earn up to {tokens} tokens',
   'ad.notice.credited': 'Tokens added. Enjoy the vessel.',
   'ad.notice.pending': 'Thanks for watching — your tokens will appear in a moment.',
   'ad.notice.capped':
@@ -137,6 +193,9 @@ export const EN = {
   'plural.contributors': '{count} contributor|{count} contributors',
   'plural.tokens': '{count} token|{count} tokens',
   'plural.adsLeft': '{count} ad left today|{count} ads left today',
+  'plural.revealMarbles': 'It took {count} marble|It took {count} marbles',
+  'plural.tokensAwarded': '+{count} token|+{count} tokens',
+  'plural.guessDistance': 'Your guess was {count} range away.|Your guess was {count} ranges away.',
 } as const;
 
 export type MessageKey = keyof typeof EN;

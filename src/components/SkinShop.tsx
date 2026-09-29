@@ -49,6 +49,12 @@ const SURFACES: Array<{ key: SkinSurface; labelKey: MessageKey }> = [
   { key: 'desert', labelKey: 'skins.cat.desert' },
 ];
 
+/** Translate first-party names only; UGC server names are player-authored. */
+export const skinDisplayName = (key: string, serverName: string, translate: (key: MessageKey) => string): string =>
+  SURFACES.some(({ key: surface }) => skinKeysForSurface(surface).includes(key))
+    ? translate(`skins.name.${key}` as MessageKey)
+    : serverName;
+
 export type SkinShopProps = {
   visible: boolean;
   onClose: () => void;
@@ -83,13 +89,13 @@ export function SkinShop({ visible, onClose, worldId, ownerToken }: SkinShopProp
       const r = await purchaseSkin(entry.id);
       if (r.ok) {
         setBalance(r.balance);
-        setNotice(t('skins.unlocked', { name: entry.name }));
+        setNotice(t('skins.unlocked', { name: skinDisplayName(entry.key, entry.name, t) }));
         await refreshCatalogue();
       } else if (r.reason === 'insufficient') {
         setNotice(
           r.balance != null
-            ? `Not enough tokens — this costs ${entry.price} and you have ${r.balance}.`
-            : `Not enough tokens — this costs ${entry.price}.`,
+            ? t('skins.err.insufficientBalance', { price: entry.price, balance: r.balance })
+            : t('skins.err.insufficient', { price: entry.price }),
         );
         if (r.balance != null) setBalance(r.balance);
       } else if (r.reason === 'already_owned') {
@@ -125,7 +131,7 @@ export function SkinShop({ visible, onClose, worldId, ownerToken }: SkinShopProp
       });
       if (r.ok) {
         applySelection(entry.surface as SkinSurface, entry.key);
-        setNotice(t('skins.nowWorn', { name: entry.name }));
+        setNotice(t('skins.nowWorn', { name: skinDisplayName(entry.key, entry.name, t) }));
         await refreshCatalogue();
       } else if (r.reason === 'not_owned') {
         setNotice(t('skins.err.buyFirst'));
@@ -189,7 +195,7 @@ export function SkinShop({ visible, onClose, worldId, ownerToken }: SkinShopProp
                   return (
                     <View key={entry.id} style={styles.row}>
                       <View style={styles.rowText}>
-                        <Text style={styles.name}>{entry.name}</Text>
+                        <Text style={styles.name}>{skinDisplayName(entry.key, entry.name, t)}</Text>
                         <Text style={styles.price}>
                           {entry.owned
                             ? worn
@@ -206,12 +212,12 @@ export function SkinShop({ visible, onClose, worldId, ownerToken }: SkinShopProp
                           disabled={busy}
                           onPress={() => void onBuy(entry)}
                           accessibilityRole="button"
-                          accessibilityLabel={`Buy ${entry.name}`}
+                          accessibilityLabel={t('skins.buyA11y', { name: skinDisplayName(entry.key, entry.name, t) })}
                         >
                           {busy ? (
                             <ActivityIndicator color="#111827" size="small" />
                           ) : (
-                            <Text style={styles.btnText}>BUY</Text>
+                            <Text style={styles.btnText}>{t('skins.buy')}</Text>
                           )}
                         </TouchableOpacity>
                       ) : (
@@ -224,7 +230,7 @@ export function SkinShop({ visible, onClose, worldId, ownerToken }: SkinShopProp
                           disabled={busy || worn}
                           onPress={() => void onWear(entry)}
                           accessibilityRole="button"
-                          accessibilityLabel={`Wear ${entry.name}`}
+                          accessibilityLabel={t('skins.wearA11y', { name: skinDisplayName(entry.key, entry.name, t) })}
                         >
                           {busy ? (
                             <ActivityIndicator color="#111827" size="small" />
@@ -242,8 +248,7 @@ export function SkinShop({ visible, onClose, worldId, ownerToken }: SkinShopProp
             ))}
             {ownerToken == null && (
               <Text style={styles.footnote}>
-                You can buy skins on any vessel. Applying them is up to the
-                vessel&apos;s owner.
+                {t('skins.nonOwnerHint')}
               </Text>
             )}
           </ScrollView>

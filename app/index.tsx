@@ -608,7 +608,7 @@ export default function GameScreen() {
       {/* "FULL!" banner */}
       {isFull && (
         <View style={styles.fullBanner} pointerEvents="none">
-          <Text style={styles.fullBannerText}>CHALICE FULL · NEXT</Text>
+          <Text style={styles.fullBannerText}>{t('hud.fullNext')}</Text>
         </View>
       )}
 
@@ -629,7 +629,7 @@ export default function GameScreen() {
             accessibilityLabel={t('hud.rosterA11y')}
             testID="level-pill"
           >
-            <Text style={styles.levelLabel}>LEVEL</Text>
+            <Text style={styles.levelLabel}>{t('hud.levelLabel')}</Text>
             <Text style={styles.levelValue}>{level}</Text>
             {/* Target is PREVIEW-ONLY: printing it in production would hand the
                 player the answer the guessing mechanic hides. See hudText.ts. */}
@@ -645,7 +645,7 @@ export default function GameScreen() {
             onPress={() => rejoinServer()}
             accessibilityLabel={t('hud.returnA11y')}
           >
-            <Text style={styles.previewText}>PREVIEW · TAP TO REJOIN</Text>
+            <Text style={styles.previewText}>{t('hud.previewRejoin')}</Text>
           </TouchableOpacity>
         )}
 

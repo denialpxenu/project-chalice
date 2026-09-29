@@ -227,7 +227,7 @@ describe('GuessRevealSheet', () => {
     const { getByTestId } = render(
       <GuessRevealSheet visible reveal={reveal()} level={7} onClose={() => {}} />,
     );
-    expect(getByTestId('reveal-actual').props.children).toBe(238);
+    expect(getByTestId('reveal-actual').props.children).toContain('238');
   });
 
   it('calls an exact bucket hit EXACT', () => {

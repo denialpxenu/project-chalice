@@ -204,10 +204,8 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
     return (
       <View style={[styles.splashRoot, { backgroundColor: PALETTE.sky }]}>
         <View style={styles.horizon} pointerEvents="none" />
-        <Text style={styles.splashTitle}>Vessel Created</Text>
-        <Text style={styles.splashSub}>
-          Share this code so others can drop marbles in. You will need them.
-        </Text>
+        <Text style={styles.splashTitle}>{t('vessel.createdTitle')}</Text>
+        <Text style={styles.splashSub}>{t('vessel.shareCodeHint')}</Text>
         <Text style={styles.codeBig} selectable testID="created-code">
           {formatShareCode(createdCode)}
         </Text>
@@ -216,9 +214,7 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
         </Text>
         {ownershipWarning && (
           <Text style={styles.warning} testID="ownership-warning">
-            Warning: secure storage is unavailable, so ownership of this vessel
-            will be lost when the app restarts. You will not be able to rename or
-            unlist it.
+            {t('vessel.ownershipWarning')}
           </Text>
         )}
         <TouchableOpacity
@@ -226,7 +222,7 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
           testID="enter-created"
           onPress={onStart}
         >
-          <Text style={styles.startButtonText}>ENTER VESSEL</Text>
+          <Text style={styles.startButtonText}>{t('action.enterVessel')}</Text>
         </TouchableOpacity>
       </View>
     );
@@ -237,7 +233,7 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
     return (
       <View style={[styles.splashRoot, { backgroundColor: PALETTE.sky }]}>
         <View style={styles.horizon} pointerEvents="none" />
-        <Text style={styles.splashTitle}>New Vessel</Text>
+        <Text style={styles.splashTitle}>{t('vessel.newTitle')}</Text>
 
         <TextInput
           style={styles.input}
@@ -283,7 +279,7 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
         </TouchableOpacity>
 
         <TouchableOpacity onPress={() => setMode('home')} disabled={busy}>
-          <Text style={styles.linkText}>Back</Text>
+          <Text style={styles.linkText}>{t('action.back')}</Text>
         </TouchableOpacity>
       </View>
     );
@@ -294,7 +290,7 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
     return (
       <View style={[styles.splashRoot, { backgroundColor: PALETTE.sky }]}>
         <View style={styles.horizon} pointerEvents="none" />
-        <Text style={styles.splashTitle}>Join a Vessel</Text>
+        <Text style={styles.splashTitle}>{t('vessel.joinTitle')}</Text>
 
         <TextInput
           style={styles.input}
@@ -323,14 +319,14 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
           )}
         </TouchableOpacity>
 
-        <Text style={styles.listHeader}>Public vessels</Text>
+        <Text style={styles.listHeader}>{t('vessel.publicListTitle')}</Text>
         <ScrollView style={styles.list} testID="public-list">
           {publicList === null && listBusy && (
             <ActivityIndicator color={PALETTE.bleach} />
           )}
           {publicList !== null && publicList.length === 0 && (
             <Text style={styles.emptyList}>
-              No public vessels yet. Create one and list it.
+              {t('vessel.publicListEmpty')}
             </Text>
           )}
           {(publicList ?? []).map((w) => (
@@ -344,7 +340,7 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
                   {w.displayName || formatShareCode(w.shareCode)}
                 </Text>
                 <Text style={styles.listMeta}>
-                  Level {w.level} · {tPlural('plural.marbles', w.marbleCount)}
+                  {t('vessel.listEntry', { level: w.level, marbles: tPlural('plural.marbles', w.marbleCount) })}
                 </Text>
               </View>
               <Text style={styles.listCode}>{formatShareCode(w.shareCode)}</Text>
@@ -353,7 +349,7 @@ export function Splash({ onStart, onEnterWorld }: SplashProps) {
         </ScrollView>
 
         <TouchableOpacity onPress={() => setMode('home')} disabled={busy}>
-          <Text style={styles.linkText}>Back</Text>
+          <Text style={styles.linkText}>{t('action.back')}</Text>
         </TouchableOpacity>
       </View>
     );

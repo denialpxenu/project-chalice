@@ -2,7 +2,7 @@ import React from 'react';
 import { StyleSheet, View, Text, TouchableOpacity } from 'react-native';
 import { revealVerdict } from '../game/guessFlow';
 import type { GuessReveal } from '../net/vesselClient';
-import { useT } from '../i18n';
+import { useT, tPlural } from '../i18n';
 import type { MessageKey } from '../i18n/catalogs/en-US';
 
 /**
@@ -58,28 +58,24 @@ export function GuessRevealSheet({
   return (
     <View style={styles.backdrop} testID="guess-reveal">
       <View style={styles.sheet}>
-        <Text style={styles.eyebrow}>LEVEL {level} COMPLETE</Text>
+        <Text style={styles.eyebrow}>{t('guess.levelComplete', { level })}</Text>
         <Text style={[styles.headline, v.exact && styles.headlineExact]}>
           {headline}
         </Text>
 
         <View style={styles.row}>
-          <Text style={styles.label}>It took</Text>
-          <Text style={styles.actual} testID="reveal-actual">
-            {v.actual}
-          </Text>
-          <Text style={styles.label}>marbles</Text>
+          <Text style={styles.actual} testID="reveal-actual">{tPlural('plural.revealMarbles', v.actual)}</Text>
         </View>
 
         {/* Zero is stated explicitly rather than hidden: a silent 0 looks like a
             bug, whereas "no tokens this time" is understood. */}
         <Text style={styles.tokens} testID="reveal-tokens">
-          {v.awarded > 0 ? `+${v.awarded} tokens` : t('guess.noTokens')}
+          {v.awarded > 0 ? tPlural('plural.tokensAwarded', v.awarded) : t('guess.noTokens')}
         </Text>
 
         {v.distance != null && v.distance > 0 && (
           <Text style={styles.hint}>
-            Your guess was {v.distance} {v.distance === 1 ? 'range' : 'ranges'} away.
+            {tPlural('plural.guessDistance', v.distance)}
           </Text>
         )}
 
@@ -89,7 +85,7 @@ export function GuessRevealSheet({
           testID="reveal-continue"
           accessibilityLabel={t('guess.continueA11y')}
         >
-          <Text style={styles.ctaText}>NEXT GENERATION</Text>
+          <Text style={styles.ctaText}>{t('guess.nextGeneration')}</Text>
         </TouchableOpacity>
       </View>
     </View>

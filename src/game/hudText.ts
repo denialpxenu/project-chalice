@@ -25,6 +25,8 @@
  * debug level rail, the disclosure costs nothing there.
  */
 
+import { t } from '../i18n';
+
 export type FillLike = {
   current: number;
   required: number;
@@ -40,7 +42,7 @@ export type FillLike = {
 export const hudFillText = (fill: FillLike, isPreview: boolean): string =>
   isPreview
     ? `· ${fill.current}/${fill.required}`
-    : `· ${fill.current} in`;
+    : t('hud.fillCount', { count: fill.current });
 
 /**
  * Sub-label under the DROP button.
@@ -50,4 +52,4 @@ export const hudFillText = (fill: FillLike, isPreview: boolean): string =>
  * offline, where it is the sole progress signal available.
  */
 export const spawnSubLabel = (fill: FillLike, totalSpawned: number): string =>
-  fill.online ? 'shared vessel' : `${totalSpawned} sent`;
+  fill.online ? t('hud.sharedVessel') : t('hud.sent', { count: totalSpawned });

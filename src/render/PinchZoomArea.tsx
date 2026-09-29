@@ -37,10 +37,11 @@
  *     would fire on every stray touch, and the fill count is SHARED and
  *     server-authoritative -- an accidental drop cannot be undone, for anyone.
  *
- *  2. Single-finger rotate must keep working. Gesture.Pinch only activates with
- *     two pointers, so one-finger touches fall through to the Canvas's own
- *     pointer bridge and OrbitControls rotates as before. Adding a Tap or Pan
- *     recogniser here would compete for the responder and break that.
+ *  2. Single-finger rotate must keep working. Gesture.Pinch does not activate
+ *     with one pointer, but its handler still wraps the native Canvas touch
+ *     stream while waiting for a second pointer. Compose it simultaneously with
+ *     Gesture.Native so the Canvas keeps receiving the native touch sequence.
+ *     Adding a Tap or Pan recogniser here would compete with that stream.
  */
 
 import React, { useCallback, useRef } from 'react';
@@ -116,9 +117,11 @@ export function PinchZoomArea({ zoom, onZoomChange, children }: Props) {
     .onUpdate((e) => {
       onZoomChange(zoomFromPinch(zoomAtStart.current, e.scale));
     });
+  const sceneTouches = Gesture.Native();
+  const sceneGestures = Gesture.Simultaneous(pinch, sceneTouches);
 
   return (
-    <GestureDetector gesture={pinch}>
+    <GestureDetector gesture={sceneGestures}>
       {/*
         collapsable={false} is REQUIRED on Android. React Native optimises away
         layout-only Views, and a collapsed host view has no native counterpart for

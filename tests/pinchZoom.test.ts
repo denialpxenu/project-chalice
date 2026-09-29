@@ -135,6 +135,17 @@ describe('gesture-handler wiring', () => {
     expect(src).toMatch(/Gesture\.Pinch\(\)[\s\S]*?\.runOnJS\(true\)[\s\S]*?\.onStart\(handleStart\)[\s\S]*?\.onUpdate/);
   });
 
+  it('lets the native Canvas touch handler run simultaneously with pinch recognition', () => {
+    // GestureDetector otherwise owns the scene touch stream while it waits for
+    // two pointers. The Canvas relies on native single-pointer events for orbit.
+    const src = fs.readFileSync(
+      path.join(__dirname, '..', 'src', 'render', 'PinchZoomArea.tsx'),
+      'utf8',
+    );
+    expect(src).toContain('const sceneTouches = Gesture.Native();');
+    expect(src).toContain('const sceneGestures = Gesture.Simultaneous(pinch, sceneTouches);');
+  });
+
   it('does not register a Tap or Pan gesture that would break rotate or drop', () => {
     // A Tap recogniser here would compete with the Canvas pointer bridge for the
     // responder (breaking single-finger rotate) and could drop marbles into the

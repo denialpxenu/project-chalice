@@ -12,7 +12,9 @@ jest.mock('react-native-gesture-handler', () => {
     onStart?: () => void;
     onUpdate?: (event: { scale: number }) => void;
     runOnJS?: boolean;
+    simultaneousIncludesNative?: boolean;
   } = {};
+  const nativeGesture = {};
   const gesture = {
     runOnJS(value: boolean) {
       state.runOnJS = value;
@@ -28,7 +30,14 @@ jest.mock('react-native-gesture-handler', () => {
     },
   };
   return {
-    Gesture: { Pinch: () => gesture },
+    Gesture: {
+      Pinch: () => gesture,
+      Native: () => nativeGesture,
+      Simultaneous: (...gestures: unknown[]) => {
+        state.simultaneousIncludesNative = gestures.includes(nativeGesture);
+        return gestures;
+      },
+    },
     GestureDetector: ({ children }: { children: React.ReactNode }) => children,
     __pinchTestState: state,
   };
@@ -41,6 +50,7 @@ const rngh = require('react-native-gesture-handler') as {
     onStart?: () => void;
     onUpdate?: (event: { scale: number }) => void;
     runOnJS?: boolean;
+    simultaneousIncludesNative?: boolean;
   };
 };
 
@@ -61,6 +71,12 @@ describe('PinchZoomArea callback execution', () => {
     rngh.__pinchTestState.onStart = undefined;
     rngh.__pinchTestState.onUpdate = undefined;
     rngh.__pinchTestState.runOnJS = undefined;
+    rngh.__pinchTestState.simultaneousIncludesNative = undefined;
+  });
+
+  it('keeps Canvas touch input active alongside pinch recognition', () => {
+    render(<ZoomHarness />);
+    expect(rngh.__pinchTestState.simultaneousIncludesNative).toBe(true);
   });
 
   it('dispatches pinch updates to React state on the JS thread', () => {

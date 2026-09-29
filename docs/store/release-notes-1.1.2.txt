@@ -1,0 +1,100 @@
+<en-US>
+Version 1.1.2
+
+- Complete localization across 10 locales for all screens
+- New: create vessels, join with code, public list with roster
+- Guessing mechanic with dynamic token rewards and completion reveal
+- HUD improvements: live fill count, level indicator, vessel status
+- Native audio cues for drops and vessel completion (toggleable)
+- Skin shop with localized first-party skins
+</en-US>
+<de-DE>
+Version 1.1.2
+
+- Komplette Lokalisierung in 10 Sprachen für alle Bildschirme
+- Neu: Gefäße erstellen, mit Code beitreten, öffentliche Liste
+- Ratespiel-Mechanik mit Token-Belohnungen und Abschluss
+- HUD-Verbesserungen: Füllstand, Level, Gefäß-Status
+- Native Soundeffekte (umschaltbar)
+- Hautladen mit lokalisierten Skins
+</de-DE>
+<es-419>
+Versión 1.1.2
+
+- Localización completa en 10 idiomas para todas las pantallas
+- Nuevo: crear vasijas, unirse con código, lista pública
+- Mecánica de adivinación con recompensas dinámicas
+- Mejoras del HUD: llenado, nivel, estado de vasija
+- Efectos de sonido nativos (activables/desactivables)
+- Tienda de skins con skins localizados
+</es-419>
+<fr-FR>
+Version 1.1.2
+
+- Localisation complète dans 10 langues pour tous les écrans
+- Nouveau : créer des vases, rejoindre avec code, liste publique
+- Mécanique de devinette avec récompenses dynamiques
+- Améliorations du HUD : remplissage, niveau, état
+- Effets sonores natifs (activables/désactivables)
+- Boutique de skins avec skins localisés
+</fr-FR>
+<hi-IN>
+संस्करण 1.1.2
+
+- 10 भाषाओ᳾ में पूर्ण स्थानीकरण
+- नया: पात्र सृजन, कोड से जुड़न, सार्वजन सूचि
+- टोकन इनाम वाला अनमन तंत्र
+- HUD सुधार: भरन, स्तर, स्थिति
+- ध्वन प्रभाव (सक्षम/असक्षम)
+- स्थानीयकृत स্किп दुकान
+</hi-IN>
+<id>
+Versi 1.1.2
+
+- Lokalisasi lengkap di 10 bahasa untuk semua layar
+- Baru: buat bejana, join dengan kode, daftar publik
+- Mekanisme menebak dengan hadiah token
+- Peningkatan HUD: volume, level, status
+- Efek suara (aktif/nonaktif)
+- Toko skin dengan skin lokal
+</id>
+<ja-JP>
+バージョン 1.1.2
+
+- 全画面の10言語での完全なローカライズ
+- 新機能: 器の作成、コードで参加、公開リスト
+- 推測メカニクス、トークン報酬
+- HUD改善: 充填、レベル、状態
+- ネイティブ音声（有効化可能）
+- ローカライズスキンショップ
+</ja-JP>
+<ko-KR>
+버전 1.1.2
+
+- 모든 화면의 10개 언어 지역화
+- 신규: 유리병 생성, 코드로 참여, 공개 목록
+- 추측 메커니즘, 토큰 보상
+- HUD 개선: 채움, 레벨, 상태
+- 네이티브 오디오 (ON/OFF)
+- 지역화 스킨 샵
+</ko-KR>
+<pt-BR>
+Versão 1.1.2
+
+- Localização completa em 10 idiomas para todas as telas
+- Novo: criar vasilhas, entrar com código, lista pública
+- Mecânica de adivinhação com recompensas de tokens
+- Melhorias do HUD: volume, nível, status
+- Efeitos sonoros (ativáveis/desativáveis)
+- Loja de skins localizados
+</pt-BR>
+<ru-RU>
+Версия 1.1.2
+
+- Полная локализация на 10 языках
+- Новое: создание сосудов, вход по коду, открытый список
+- Механика угадывания с токенами
+- Улучшения HUD: загрузка, уровень, статус
+- Звуковые эффекты (вкл/выкл)
+- Магазин скинов с локализацией
+</ru-RU>

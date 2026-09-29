@@ -1,110 +1,100 @@
 <en-US>
 Version 1.1.1
 
-- Full UI overhaul: complete localization across 10 locales for all screens
-- Vessel creation and joining: new vessels, join with code, public list with roster
-- Guessing mechanic: range selection, dynamic token rewards, completion reveal
-- HUD improvements: live fill count, level indicator, shared vessel status
-- Native audio cues for marble drops and vessel completion (toggleable)
+- Complete localization across 10 locales for all screens
+- New: create vessels, join with code, public list with roster
+- Guessing mechanic with dynamic token rewards and completion reveal
+- HUD improvements: live fill count, level indicator, vessel status
+- Native audio cues for drops and vessel completion (toggleable)
 - Skin shop with localized first-party skins
-- All strings localized: vessel management, guessing, HUD, splash, settings
 </en-US>
 <de-DE>
 Version 1.1.1
 
-- Vollständige UI-Novierung: komplette Lokalisierung in 10 Sprachen für alle Bildschirme
-- Gefäß-Erstellung und Beitritt: neue Gefäße, Beitritt mit Code, öffentliche Liste mit Übersicht
-- Ratespiel-Mechanik: Bereichsauswahl, dynamische Token-Belohnungen, Abschluss-offenbarung
-- HUD-Verbesserungen: Live-Füllstand, Level-Anzeige, Status des gemeinsamen Gefäßes
-- Native Soundeffekte für Murmel-Downloads und Gefäß-Vervollständigung (umschaltbar)
-- Hautladen mit lokalisierten ersten-schicht Häuten
-- Alle Texte lokalisiert: Gefäßverwaltung, Ratespiel, HUD, Willkommensscreen, Einstellungen
+- Komplette Lokalisierung in 10 Sprachen für alle Bildschirme
+- Neu: Gefäße erstellen, mit Code beitreten, öffentliche Liste
+- Ratespiel-Mechanik mit Token-Belohnungen und Abschluss
+- HUD-Verbesserungen: Füllstand, Level, Gefäß-Status
+- Native Soundeffekte (umschaltbar)
+- Hautladen mit lokalisierten Skins
 </de-DE>
 <es-419>
 Versión 1.1.1
 
-- Renovación completa de la UI: localización completa en 10 idiomas para todas las pantallas
-- Creación y unión de vasijas: nuevas vasijas, unirse con código, lista pública con listado
-- Mecánica de adivinación: selección de rango, recompensas de tokens dinámicas, revelación al completar
-- Mejoras del HUD: contador de llenado en vivo, indicador de nivel, estado de la vasija compartida
-- Efectos de sonido nativos para soltar canicas y completar vasijas (activables/desactivables)
-- Tienda de skins con skins de primera parte localizables
-- Todos los textos localizados: gestión de vasijas, adivinación, HUD, pantalla de salutación, configuración
+- Localización completa en 10 idiomas para todas las pantallas
+- Nuevo: crear vasijas, unirse con código, lista pública
+- Mecánica de adivinación con recompensas dinámicas
+- Mejoras del HUD: llenado, nivel, estado de vasija
+- Efectos de sonido nativos (activables/desactivables)
+- Tienda de skins con skins localizados
 </es-419>
 <fr-FR>
 Version 1.1.1
 
-- Refonte complète de l'UI : localisation complète dans 10 langues pour tous les écrans
-- Création et participation de vases : nouveaux vases, rejoindre avec code, liste publique avec liste
-- Mécanique de devinette : sélection de plage, récompenses de jetons dynamiques, révélation lors de l'achèvement
-- Améliorations du HUD : compteur de remplissage en direct, indicateur de niveau, état du vase partagé
-- Effets sonores natifs pour le dépôt de billes et la fin du vase (activables)
-- Boutique de skins avec skins de première partie localisables
-- Tous les textes localisés : gestion de vase, devinette, HUD, écran d'accueil, paramètres
+- Localisation complète dans 10 langues pour tous les écrans
+- Nouveau : créer des vases, rejoindre avec code, liste publique
+- Mécanique de devinette avec récompenses dynamiques
+- Améliorations du HUD : remplissage, niveau, état
+- Effets sonores natifs (activables/désactivables)
+- Boutique de skins avec skins localisés
 </fr-FR>
 <hi-IN>
 संस्करण 1.1.1
 
-- पूर्ण UI सुधार: सभी स्क्रीन के लिए 10 भाषाओ᳾ में पूर्ण स्थानीकरण
-- पात्र सृजन और जुड़ना: नए पात्र, कोड से जुड़ें, सार्वजन सूची के साथ
-- अनुमानन तंत्र: रेंज चयन, गतिशील टोकन इनाम, पूर्णता पर रहस्योद्घाटन
-- HUD सुधार: लाइव भरने का गिनती, स्तर इंगितक, साझा पात्र की स्थिति
-- कंचा डालने और पात्र पूर्ण होने लिये वैकल्पिक ध्वनि पत्रव्यवहार (सक्षम/असक्षम)
-- स्थानीयकृत पहली पंक्ति की स्किन के साथ स्किप दुकान
-- सभी पाठ स्थानीयकृत: पात्र प्रबंधन, अनुमानन, HUD, स्प्लैश स्क्रीन, सेटिंग्स
+- 10 भाषाओ᳾ में पूर्ण स्थानीकरण
+- नया: पात्र सृजन, कोड से जुड़न, सार्वजन सूचि
+- टोकन इनाम वाला अनमन तंत्र
+- HUD सुधार: भरन, स्तर, स्थिति
+- ध्वन प्रभाव (सक्षम/असक्षम)
+- स्थानीयकृत स্किп दुकान
 </hi-IN>
 <id>
 Versi 1.1.1
 
-- Pembaruan UI lengkap: lokalisasi lengkap di 10 bahasa untuk semua layar
-- Pembuatan dan bergabung bejana: bejana baru, bergabung dengan kode, daftar publik dengan roster
-- Mekanisme menebak: pilihan rentang, hadiah token dinamis, pengungkapan saat penyelesaian
-- Peningkatan HUD: hitung pengisian langsung, indikator level, status bejana bersama
-- Efek suara bawaan untuk menjatuhkan kelereng dan menyelesaikan bejana (dapat diaktifkan/dimatikan)
-- Toko kulit dengan kulit pihak pertama yang dapat dilokalkan
-- Semua teks dilokalkan: manajemen bejana, menebak, HUD, layar pembuka, pengaturan
+- Lokalisasi lengkap di 10 bahasa untuk semua layar
+- Baru: buat bejana, join dengan kode, daftar publik
+- Mekanisme menebak dengan hadiah token
+- Peningkatan HUD: volume, level, status
+- Efek suara (aktif/nonaktif)
+- Toko skin dengan skin lokal
 </id>
-<ja- JP>
+<ja-JP>
 バージョン 1.1.1
 
-- 完全なUI刷新：全画面の10言語での完全なローカライズ
-- 器の作成と参加：新しい器、コードで参加、ロースター付き公開リスト
-- 推測メカニクス：範囲選択、動的トークン報酬、完了時の公開
-- HUDの改善：リアルタイム充填カウント、レベルインジケーター、共有器のステータス
-- ビー玉の落下と器の完了のためのネイティブ音声効果（有効化可能）
-- ローカライズ可能なファーストパーティのスキンを備えたスキンショップ
-- 全てのテキストをローカライズ：器管理、推測、HUD、スプラッシュ画面、設定
+- 全画面の10言語での完全なローカライズ
+- 新機能: 器の作成、コードで参加、公開リスト
+- 推測メカニクス、トークン報酬
+- HUD改善: 充填、レベル、状態
+- ネイティブ音声（有効化可能）
+- ローカライズスキンショップ
 </ja-JP>
 <ko-KR>
 버전 1.1.1
 
-- 전체 UI 개선: 모든 화면에 대해 10개 언어로 전체 지역화
-- 유리병 생성 및 참여: 새로운 유리병, 코드로 참여, 로스터가 있는 공개 목록
-- 추측 메커니즘: 범위 선택, 동적 보석 보상, 완료 시 공개
-- HUD 개선: 실시간 채움 카운트, 레벨 표시기, 공유 유리병 상태
-- 구슬을 떨어뜨리고 유리병을 완료하는 위한 네이티브 오디오 효과 (활성화 가능)
-- 지역화 가능한 퍼스트 파티 스킨이 있는 스킨 상점
-- 모든 텍스트 지역화: 유리병 관리, 추측, HUD, 스플래시 화면, 설정
+- 모든 화면의 10개 언어 지역화
+- 신규: 유리병 생성, 코드로 참여, 공개 목록
+- 추측 메커니즘, 토큰 보상
+- HUD 개선: 채움, 레벨, 상태
+- 네이티브 오디오 (ON/OFF)
+- 지역화 스킨 샵
 </ko-KR>
 <pt-BR>
 Versão 1.1.1
 
-- Renovação completa da UI: localização completa em 10 idiomas para todas as telas
-- Criação e junção de vasilhas: novas vasilhas, entrar com código, lista pública com lista
-- Mecânica de adivinhação: seleção de intervalo, recompensas de tokens dinâmicas, revelação ao completar
-- Melhorias do HUD: contador de volume em tempo real, indicador de nível, status da vasilha compartilhada
-- Efeitos sonoros nativos para soltar bolinhas e concluir vasilhas (ativáveis)
-- Loja de skins com skins de primeira parte localizáveis
-- Todos os textos localizados: gestão de vasilhas, adivinhação, HUD, tela de boas-vindas, configurações
+- Localização completa em 10 idiomas para todas as telas
+- Novo: criar vasilhas, entrar com código, lista pública
+- Mecânica de adivinhação com recompensas de tokens
+- Melhorias do HUD: volume, nível, status
+- Efeitos sonoros (ativáveis/desativáveis)
+- Loja de skins localizados
 </pt-BR>
 <ru-RU>
 Версия 1.1.1
 
-- Полная перезагрузка UI: полная локализация на 10 языках для всех экранов
-- Создание и присоединение сосудов: новые сосуды, присоединение по коду, открытый список с реестром
-- Механика угадывания: выбор диапазона, динамические токены, разблокировка при завершении
-- Улучшения HUD: счётчик загрузки в реальном времени, индикатор уровня, состояние общего сосуда
-- Родные звуковые эффекты для броска шариков и завершения сосуда (вкл/выкл)
-- Магазин скинов с локализуемыми скинами от первого лица
-- Все тексты локализованы: управление сосудами, угадывание, HUD, стартовый экран, настройки
+- Полная локализация на 10 языках
+- Новое: создание сосудов, вход по коду, открытый список
+- Механика угадывания с токенами
+- Улучшения HUD: загрузка, уровень, статус
+- Звуковые эффекты (вкл/выкл)
+- Магазин скинов с локализацией
 </ru-RU>

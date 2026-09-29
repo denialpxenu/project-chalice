@@ -9,7 +9,16 @@
  * These tests pin the pure math (mirroring AutoFitCamera) so the width
  * constraint can never be dropped again.
  */
+import * as fs from 'fs';
+import * as path from 'path';
 import { getLevelConfig } from '../src/game/leveling';
+import { cameraPositionAtDistance } from '../src/render/cameraFraming';
+import * as THREE from 'three';
+
+const sceneSource = fs.readFileSync(
+  path.join(__dirname, '..', 'src', 'render', 'ChaliceScene.tsx'),
+  'utf8',
+);
 
 const CAMERA_FOV = 38;
 const FRAME_FILL_HEIGHT = 0.62;
@@ -92,6 +101,30 @@ describe('camera auto-fit', () => {
   it('respects the near-plane floor on small subjects', () => {
     expect(fitDistance(0.2, 0.2, VW, VH)).toBe(MIN_FIT_DISTANCE);
   });
+
+  it('keeps the current view direction when changing camera distance', () => {
+    const target = new THREE.Vector3(0, 2, 0);
+    const current = new THREE.Vector3(4, 5, 6); // user-rotated angle
+    const next = cameraPositionAtDistance(current, target, 12);
+    const beforeDirection = current.clone().sub(target).normalize();
+    const afterDirection = next.clone().sub(target).normalize();
+
+    expect(afterDirection.distanceTo(beforeDirection)).toBeLessThan(1e-10);
+    expect(next.distanceTo(target)).toBeCloseTo(12);
+  });
+
+  it('uses the live OrbitControls ref to preserve the dragged camera angle on zoom', () => {
+    expect(sceneSource).toContain('controlsRef={controlsRef}');
+    expect(sceneSource).toContain('controlsRef.current');
+    expect(sceneSource).toContain('cameraPositionAtDistance(camera.position, currentTarget, distance)');
+    expect(sceneSource).toContain('<OrbitControls');
+  });
+
+  it('only applies the default camera angle during initialization', () => {
+    expect(sceneSource).toMatch(/if \(!hasInitialized\.current\)[\s\S]*?initialDirection/);
+    expect(sceneSource).toContain('cameraPositionAtDistance(camera.position, currentTarget, distance)');
+  });
+
 
   it('needs less distance in landscape than portrait', () => {
     const { height, width } = subjectFor(7);

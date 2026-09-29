@@ -107,7 +107,11 @@ export function PinchZoomArea({ zoom, onZoomChange, children }: Props) {
     zoomAtStart.current = zoom;
   }, [zoom]);
 
+  // Reanimated is installed, so callbacks are automatically workletized unless
+  // the gesture explicitly opts into JS execution. This handler updates React
+  // state on every pinch frame and must run on the JS thread.
   const pinch = Gesture.Pinch()
+    .runOnJS(true)
     .onStart(handleStart)
     .onUpdate((e) => {
       onZoomChange(zoomFromPinch(zoomAtStart.current, e.scale));

@@ -21,6 +21,8 @@ import {
 import { useGameStore, selectStaticFill } from '../state/store';
 import { useSettingsStore } from '../state/settingsStore';
 import { getQualityProfile, FLAT_SKY_COLOR } from './quality';
+import { cameraPositionAtDistance } from './cameraFraming';
+import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 
 type ChaliceSceneProps = {
   /**
@@ -56,14 +58,16 @@ const MIN_FIT_DISTANCE = 3.4;
  * Runs inside the Canvas so it can read the real viewport aspect rather than
  * assuming one.
  */
-function AutoFitCamera({ zoom, subjectHeight, subjectWidth, lookAtY }: {
-  zoom: number;
+function AutoFitCamera({ subjectHeight, subjectWidth, lookAtY, zoom, controlsRef }: {
   subjectHeight: number;
   subjectWidth: number;
   lookAtY: number;
+  zoom: number;
+  controlsRef: React.RefObject<OrbitControlsImpl | null>;
 }) {
   const camera = useThree((s) => s.camera as THREE.PerspectiveCamera);
   const size = useThree((s) => s.size);
+  const hasInitialized = React.useRef(false);
 
   React.useEffect(() => {
     const aspect = size.width / size.height;
@@ -75,29 +79,26 @@ function AutoFitCamera({ zoom, subjectHeight, subjectWidth, lookAtY }: {
     const distance =
       Math.max(MIN_FIT_DISTANCE, distForHeight, distForWidth) * zoom;
 
-    /**
-     * VIEWING ANGLE — must keep the horizon on screen.
-     *
-     * The previous direction (0.58, 0.46, 0.67) gave a downward elevation of
-     * atan(0.461 / 0.887) = 27.4 degrees. Half of the 38 degree vertical FOV is
-     * only 19 degrees, so the horizon fell ABOVE the top of the frame and the
-     * sand plane filled the entire background: no sky, no dunes, no desert. The
-     * scene read as a jar on a blank tan field.
-     *
-     * Keeping elevation below ~13 degrees leaves the horizon comfortably inside
-     * the upper part of the frame while still looking down into the vessel enough
-     * to read the fill level.
-     */
-    const dir = new THREE.Vector3(0.58, 0.19, 0.67).normalize();
-    camera.position.set(
-      dir.x * distance,
-      lookAtY + dir.y * distance,
-      dir.z * distance
-    );
+    const controls = controlsRef.current;
+    const target = new THREE.Vector3(0, lookAtY, 0);
+    if (!hasInitialized.current) {
+      // Keep the initial shallow downward angle: it shows the fill while keeping
+      // the desert horizon inside the frame. Later updates preserve user orbit.
+      const initialDirection = new THREE.Vector3(0.58, 0.19, 0.67).normalize();
+      camera.position.copy(target).add(initialDirection.multiplyScalar(distance));
+      camera.lookAt(target);
+      hasInitialized.current = true;
+    } else {
+      // After initialization OrbitControls owns the orientation. HUD/pinch zoom
+      // changes only radius, retaining the user's current orbit angle.
+      const currentTarget = controls?.target ?? target;
+      camera.position.copy(cameraPositionAtDistance(camera.position, currentTarget, distance));
+      controls?.update();
+    }
     camera.aspect = aspect;
-    camera.lookAt(0, lookAtY, 0);
     camera.updateProjectionMatrix();
-  }, [camera, size.width, size.height, zoom, subjectHeight, subjectWidth, lookAtY]);
+  }, [camera, controlsRef, size.width, size.height, zoom, subjectHeight, subjectWidth, lookAtY]);
+
 
   return null;
 }
@@ -154,6 +155,7 @@ export function ChaliceScene({ zoom = 1 }: ChaliceSceneProps) {
   // Aim at the vessel's mid-body, biased slightly low so the pedestal and its
   // shadow on the sand stay in frame — that is what sells "standing in a desert".
   const lookAtY = chaliceY + config.height * 0.42;
+  const controlsRef = React.useRef<OrbitControlsImpl | null>(null);
 
   return (
     <Canvas
@@ -203,6 +205,7 @@ export function ChaliceScene({ zoom = 1 }: ChaliceSceneProps) {
         subjectHeight={subjectHeight}
         subjectWidth={subjectWidth}
         lookAtY={lookAtY}
+        controlsRef={controlsRef}
       />
 
       <fog attach="fog" args={[HORIZON_HAZE, FOG_NEAR, FOG_FAR]} />
@@ -282,6 +285,7 @@ export function ChaliceScene({ zoom = 1 }: ChaliceSceneProps) {
 
       {/* Rotatable camera. Touch-zoom disabled — see component comment. */}
       <OrbitControls
+        ref={controlsRef}
         enablePan={false}
         enableZoom={false}
         minPolarAngle={Math.PI / 8}      // can't look from straight down

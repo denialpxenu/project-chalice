@@ -125,6 +125,16 @@ describe('gesture-handler wiring', () => {
     expect(src).toContain('collapsable={false}');
   });
 
+  it('runs the zoom state update callbacks on JS, not as Reanimated worklets', () => {
+    // Reanimated is installed in this app. GestureHandler therefore auto-workletizes
+    // callbacks unless runOnJS(true) is explicit; the callbacks call React state.
+    const src = fs.readFileSync(
+      path.join(__dirname, '..', 'src', 'render', 'PinchZoomArea.tsx'),
+      'utf8',
+    );
+    expect(src).toMatch(/Gesture\.Pinch\(\)[\s\S]*?\.runOnJS\(true\)[\s\S]*?\.onStart\(handleStart\)[\s\S]*?\.onUpdate/);
+  });
+
   it('does not register a Tap or Pan gesture that would break rotate or drop', () => {
     // A Tap recogniser here would compete with the Canvas pointer bridge for the
     // responder (breaking single-finger rotate) and could drop marbles into the

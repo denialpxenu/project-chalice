@@ -5,10 +5,10 @@ const ROOT = path.resolve(__dirname, '..');
 const app = JSON.parse(fs.readFileSync(path.join(ROOT, 'app.json'), 'utf8'));
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 
-describe('1.1.2 audio release configuration', () => {
-  it('declares the 1.1.2 native runtime in both release manifests', () => {
-    expect(app.expo.version).toBe('1.1.2');
-    expect(pkg.version).toBe('1.1.2');
+describe('1.1.3 Android tester release configuration', () => {
+  it('declares the 1.1.3 runtime in both release manifests', () => {
+    expect(app.expo.version).toBe('1.1.3');
+    expect(pkg.version).toBe('1.1.3');
   });
 
   it('includes expo-audio without requesting microphone permission', () => {

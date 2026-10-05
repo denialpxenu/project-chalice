@@ -4,9 +4,10 @@ import { act, render } from '@testing-library/react-native';
 
 jest.mock('react-native-gesture-handler', () => {
   const state: {
-    tapConfig?: { maxDistance?: number; maxDuration?: number; minPointers?: number };
+    tapConfig?: { maxDistance?: number; maxDuration?: number };
     onTapEnd?: (event: unknown, success: boolean) => void;
     requiresPinchToFail?: boolean;
+    pinchCreated?: boolean;
     gestures?: unknown[];
     nativeGesture?: object;
     tapGesture?: object;
@@ -24,7 +25,7 @@ jest.mock('react-native-gesture-handler', () => {
   state.tapGesture = {};
   return {
     Gesture: {
-      Pinch: () => makeGesture(),
+      Pinch: () => { state.pinchCreated = true; return makeGesture(); },
       Tap: () => { const tap = makeGesture(state); state.tapGesture = tap; return tap; },
       Native: () => state.nativeGesture,
       Simultaneous: (...gestures: unknown[]) => { state.gestures = gestures; return gestures; },
@@ -38,9 +39,10 @@ import { PinchZoomArea } from '../src/render/PinchZoomArea';
 
 const rngh = require('react-native-gesture-handler') as {
   __tapDropTestState: {
-    tapConfig?: { maxDistance?: number; maxDuration?: number; minPointers?: number };
+    tapConfig?: { maxDistance?: number; maxDuration?: number };
     onTapEnd?: (event: unknown, success: boolean) => void;
     requiresPinchToFail?: boolean;
+    pinchCreated?: boolean;
     gestures?: unknown[];
     nativeGesture?: object;
     tapGesture?: object;
@@ -52,16 +54,19 @@ describe('scene tap to drop', () => {
     rngh.__tapDropTestState.tapConfig = undefined;
     rngh.__tapDropTestState.onTapEnd = undefined;
     rngh.__tapDropTestState.gestures = undefined;
+    rngh.__tapDropTestState.pinchCreated = false;
+    rngh.__tapDropTestState.requiresPinchToFail = false;
   });
 
   it('drops on a recognized, single-finger tap and composes with native scene touches', () => {
     const onSceneTap = jest.fn();
-    render(<PinchZoomArea zoom={1} onZoomChange={jest.fn()} onSceneTap={onSceneTap}><></></PinchZoomArea>);
+    render(<PinchZoomArea onSceneTap={onSceneTap}><></></PinchZoomArea>);
 
     expect(rngh.__tapDropTestState.gestures).toContain(rngh.__tapDropTestState.nativeGesture);
-    expect(rngh.__tapDropTestState.gestures).toHaveLength(3);
+    expect(rngh.__tapDropTestState.gestures).toHaveLength(2);
     expect(rngh.__tapDropTestState.tapConfig).toEqual({ maxDistance: 12, maxDuration: 250 });
-    expect(rngh.__tapDropTestState.requiresPinchToFail).toBe(true);
+    expect(rngh.__tapDropTestState.pinchCreated).toBe(false);
+    expect(rngh.__tapDropTestState.requiresPinchToFail).toBe(false);
     expect(rngh.__tapDropTestState.onTapEnd).toBeDefined();
     act(() => rngh.__tapDropTestState.onTapEnd?.({}, true));
     expect(onSceneTap).toHaveBeenCalledTimes(1);
@@ -69,7 +74,7 @@ describe('scene tap to drop', () => {
 
   it('does not drop when the tap recognizer reports a canceled gesture', () => {
     const onSceneTap = jest.fn();
-    render(<PinchZoomArea zoom={1} onZoomChange={jest.fn()} onSceneTap={onSceneTap}><></></PinchZoomArea>);
+    render(<PinchZoomArea onSceneTap={onSceneTap}><></></PinchZoomArea>);
     act(() => rngh.__tapDropTestState.onTapEnd?.({}, false));
     expect(onSceneTap).not.toHaveBeenCalled();
   });

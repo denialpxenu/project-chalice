@@ -54,12 +54,11 @@ import {
 } from '../src/net/vesselClient';
 
 // Version line for OTA verification — shown in HUD.
-const OTA_TAG = 'v1.1.4+scene-tap-drop';
+const OTA_TAG = 'v1.1.4+tap-only-zoom-rail';
 
 // Zoom is a MULTIPLIER on the auto-fit distance, not an absolute distance, so
 // framing stays correct as the vessel grows each level.
-// MIN_ZOOM / MAX_ZOOM live in PinchZoomArea so the +/- rail and the pinch
-// gesture cannot drift apart on what the limits are.
+// MIN_ZOOM / MAX_ZOOM live with the scene wrapper and are shared by the rail.
 const ZOOM_STEP = 1.18;
 
 export default function GameScreen() {
@@ -509,11 +508,9 @@ export default function GameScreen() {
 
   return (
     <View style={styles.root}>
-      {/* Gestures wrap ONLY the scene, never the HUD. Taps drop, drags rotate,
-          and pinches zoom. */}
+      {/* Gestures wrap ONLY the scene, never the HUD. Taps drop, drags rotate;
+          the +/- rail handles zoom without a competing pinch recognizer. */}
       <PinchZoomArea
-        zoom={zoom}
-        onZoomChange={setZoom}
         onSceneTap={() => { playSound('drop'); void dropMarble(); }}
       >
         <ChaliceScene zoom={zoom} />

@@ -18,11 +18,6 @@
  * debug rail 40. All at or under the floor. Do not shrink these back to
  * "look tighter" — `tests/touchTargets.test.ts` fails closed if you do.
  *
- * NOTE ON THE DROP BUTTON
- * -----------------------
- * `spawnBtn` has no explicit height; it is padding + text. Its effective
- * height is therefore asserted from the same numbers used to style it, which
- * is why the label font size and both paddings are exported.
  */
 
 /** Platform floor: max(Material 48dp, Apple HIG 44pt). */
@@ -36,12 +31,6 @@ export const ICON_BTN_SIZE = 52;
 
 /** Debug level-skip rail. Preview-only, but still finger-operated. */
 export const SMALL_BTN_SIZE = 48;
-
-/** DROP button — the primary action, deliberately the largest. */
-export const SPAWN_BTN_PADDING_H = 40;
-export const SPAWN_BTN_PADDING_V = 18;
-export const SPAWN_BTN_FONT_SIZE = 18;
-export const SPAWN_SUB_LABEL_FONT_SIZE = 10;
 
 /** Level pill — doubles as the roster button, so it is a touch target too. */
 export const LEVEL_PILL_PADDING_H = 18;

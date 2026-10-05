@@ -26,10 +26,6 @@ import {
   GEAR_BTN_SIZE,
   ICON_BTN_SIZE,
   SMALL_BTN_SIZE,
-  SPAWN_BTN_PADDING_H,
-  SPAWN_BTN_PADDING_V,
-  SPAWN_BTN_FONT_SIZE,
-  SPAWN_SUB_LABEL_FONT_SIZE,
   LEVEL_PILL_PADDING_V,
   LEVEL_VALUE_FONT_SIZE,
   textControlHeight,
@@ -56,23 +52,19 @@ describe('touch target metrics meet the platform floor', () => {
     expect(size).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET);
   });
 
-  it('the DROP button is the largest control on screen', () => {
-    // Two stacked text rows inside the same padding box.
-    const dropHeight = textControlHeight(
-      SPAWN_BTN_FONT_SIZE,
-      SPAWN_BTN_PADDING_V,
-      Math.round(SPAWN_SUB_LABEL_FONT_SIZE * 1.2) + 2, // sub-label + marginTop
-    );
-    expect(dropHeight).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET);
-    expect(dropHeight).toBeGreaterThan(ICON_BTN_SIZE);
-    // Wide enough that the thumb does not need horizontal precision.
-    expect(SPAWN_BTN_PADDING_H).toBeGreaterThanOrEqual(32);
-  });
-
-  it('the level pill is tappable — it opens the roster', () => {
+  it('retains a tappable level pill after removing the separate drop button', () => {
     expect(
       textControlHeight(LEVEL_VALUE_FONT_SIZE, LEVEL_PILL_PADDING_V),
     ).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET);
+  });
+
+  it('the level pill remains a tappable HUD control beside the scene', () => {
+    const marker = screenSource.indexOf('testID="level-pill"');
+    expect(marker).toBeGreaterThan(0);
+    const open = screenSource.lastIndexOf('<TouchableOpacity', marker);
+    const close = screenSource.indexOf('>', marker);
+    const element = screenSource.slice(open, close + 1);
+    expect(element).toContain('onPress={() => setRosterOpen(true)}');
   });
 
   it('growth is incremental, not a redesign — nothing balloons past 64dp', () => {
@@ -105,10 +97,8 @@ describe('the vessel screen consumes the metrics instead of hardcoding sizes', (
     expect(text).not.toMatch(/(width|height):\s*\d+/);
   });
 
-  it('spawnBtn padding comes from the metrics', () => {
-    const block = screenSource.match(/spawnBtn:\s*\{[\s\S]*?\n  \}/);
-    expect(block).not.toBeNull();
-    expect(block![0]).toContain('paddingHorizontal: SPAWN_BTN_PADDING_H');
-    expect(block![0]).toContain('paddingVertical: SPAWN_BTN_PADDING_V');
+  it('does not retain the removed drop-button style rules', () => {
+    expect(screenSource).not.toMatch(/\bspawnBtn(?:Text)?\s*:/);
+    expect(screenSource).not.toMatch(/SPAWN_BTN_/);
   });
 });

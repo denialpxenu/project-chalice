@@ -143,18 +143,18 @@ describe('gesture-handler wiring', () => {
       'utf8',
     );
     expect(src).toContain('const sceneTouches = Gesture.Native();');
-    expect(src).toContain('const sceneGestures = Gesture.Simultaneous(pinch, sceneTouches);');
+    expect(src).toMatch(/const sceneGestures = Gesture\.Simultaneous\(pinch,\s*tap,\s*sceneTouches\);/);
   });
 
-  it('does not register a Tap or Pan gesture that would break rotate or drop', () => {
-    // A Tap recogniser here would compete with the Canvas pointer bridge for the
-    // responder (breaking single-finger rotate) and could drop marbles into the
-    // SHARED, server-authoritative vessel by accident.
+  it('recognizes scene taps without adding a competing Pan gesture', () => {
+    // The drop tap must share the native Canvas stream so OrbitControls keeps
+    // single-finger rotation; a Pan recognizer would compete with that stream.
     const src = fs.readFileSync(
       path.join(__dirname, '..', 'src', 'render', 'PinchZoomArea.tsx'),
       'utf8',
     );
-    expect(src).not.toMatch(/Gesture\.Tap\(\)/);
+    expect(src).toMatch(/Gesture\.Tap\(\)[\s\S]*?\.onEnd/);
+    expect(src).toMatch(/Gesture\.Simultaneous\(pinch,\s*tap,\s*sceneTouches\)/);
     expect(src).not.toMatch(/Gesture\.Pan\(\)/);
   });
 });

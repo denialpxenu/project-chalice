@@ -29,19 +29,15 @@
  * reintroduces a scene-killing crash that only reproduces on device.
  *
  * ============================================================================
- * WHY PINCH ONLY, AND NO TAP GESTURE HERE
+ * TAP-TO-DROP AND CANVAS TOUCH COMPOSITION
  * ============================================================================
- * Deliberately no tap handling. Two reasons:
+ * A successful short, low-movement tap anywhere on the scene drops one marble.
+ * Pinch recognition takes precedence, and drags exceed the Tap movement limit, so
+ * those gestures do not count as drops. Tap is composed with Gesture.Native,
+ * preserving the native touch stream R3F needs for camera rotation.
  *
- *  1. DROP stays the only way to drop a marble. A scene tap that dropped marbles
- *     would fire on every stray touch, and the fill count is SHARED and
- *     server-authoritative -- an accidental drop cannot be undone, for anyone.
- *
- *  2. Single-finger rotate must keep working. Gesture.Pinch does not activate
- *     with one pointer, but its handler still wraps the native Canvas touch
- *     stream while waiting for a second pointer. Compose it simultaneously with
- *     Gesture.Native so the Canvas keeps receiving the native touch sequence.
- *     Adding a Tap or Pan recogniser here would compete with that stream.
+ * HUD controls are outside this wrapper and therefore never trigger a scene drop.
+ * The existing HUD buttons remain independently interactive.
  */
 
 import React, { useCallback, useRef } from 'react';
@@ -88,10 +84,12 @@ type Props = {
   zoom: number;
   /** Receives the next zoom value, already clamped. */
   onZoomChange: (z: number) => void;
+  /** Called once for a recognized single-finger tap on the scene. */
+  onSceneTap?: () => void;
   children: React.ReactNode;
 };
 
-export function PinchZoomArea({ zoom, onZoomChange, children }: Props) {
+export function PinchZoomArea({ zoom, onZoomChange, onSceneTap, children }: Props) {
   /**
    * Zoom at the instant the pinch began.
    *
@@ -117,8 +115,20 @@ export function PinchZoomArea({ zoom, onZoomChange, children }: Props) {
     .onUpdate((e) => {
       onZoomChange(zoomFromPinch(zoomAtStart.current, e.scale));
     });
+  // The HUD renders as siblings above this absolute-fill wrapper. Let those
+  // controls receive their own taps rather than reporting them as scene taps.
+  const sceneTap = useCallback(() => onSceneTap?.(), [onSceneTap]);
+  const tap = Gesture.Tap()
+    .runOnJS(true)
+    .maxDistance(12)
+    .maxDuration(250)
+    // A two-finger pinch wins; single-finger taps proceed once Pinch fails.
+    .requireExternalGestureToFail(pinch)
+    .onEnd((_event, success) => {
+      if (success) sceneTap();
+    });
   const sceneTouches = Gesture.Native();
-  const sceneGestures = Gesture.Simultaneous(pinch, sceneTouches);
+  const sceneGestures = Gesture.Simultaneous(pinch, tap, sceneTouches);
 
   return (
     <GestureDetector gesture={sceneGestures}>

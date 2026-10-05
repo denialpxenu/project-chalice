@@ -17,15 +17,11 @@ import { GuessRevealSheet } from '../src/components/GuessRevealSheet';
 import { AdOfferSheet } from '../src/components/AdOfferSheet';
 import { useSkinStore } from '../src/skins/skinStore';
 import { shouldPromptGuess, shouldShowReveal } from '../src/game/guessFlow';
-import { hudFillText, spawnSubLabel } from '../src/game/hudText';
+import { hudFillText } from '../src/game/hudText';
 import {
   GEAR_BTN_SIZE,
   ICON_BTN_SIZE,
   SMALL_BTN_SIZE,
-  SPAWN_BTN_PADDING_H,
-  SPAWN_BTN_PADDING_V,
-  SPAWN_BTN_FONT_SIZE,
-  SPAWN_SUB_LABEL_FONT_SIZE,
   LEVEL_PILL_PADDING_H,
   LEVEL_PILL_PADDING_V,
   LEVEL_VALUE_FONT_SIZE,
@@ -58,7 +54,7 @@ import {
 } from '../src/net/vesselClient';
 
 // Version line for OTA verification — shown in HUD.
-const OTA_TAG = 'v1.1.3+pinch-zoom';
+const OTA_TAG = 'v1.1.4+scene-tap-drop';
 
 // Zoom is a MULTIPLIER on the auto-fit distance, not an absolute distance, so
 // framing stays correct as the vessel grows each level.
@@ -127,7 +123,6 @@ export default function GameScreen() {
 
   const level = useGameStore((s) => s.level);
   const config = useGameStore((s) => s.config);
-  const totalSpawned = useGameStore((s) => s.totalSpawned);
   const initLevel = useGameStore((s) => s.initLevel);
   const skipToLevel = useGameStore((s) => s.skipToLevel);
   const rejoinServer = useGameStore((s) => s.rejoinServer);
@@ -514,14 +509,13 @@ export default function GameScreen() {
 
   return (
     <View style={styles.root}>
-      {/*
-        Pinch wraps ONLY the scene, never the HUD. The GestureDetector's View is
-        absoluteFill, so wrapping the whole root would sit over the DROP button
-        and the settings gear and swallow their presses.
-        Single-finger touches are not claimed by Gesture.Pinch, so they still
-        reach the Canvas and OrbitControls rotates as before.
-      */}
-      <PinchZoomArea zoom={zoom} onZoomChange={setZoom}>
+      {/* Gestures wrap ONLY the scene, never the HUD. Taps drop, drags rotate,
+          and pinches zoom. */}
+      <PinchZoomArea
+        zoom={zoom}
+        onZoomChange={setZoom}
+        onSceneTap={() => { playSound('drop'); void dropMarble(); }}
+      >
         <ChaliceScene zoom={zoom} />
       </PinchZoomArea>
 
@@ -648,18 +642,6 @@ export default function GameScreen() {
             <Text style={styles.previewText}>{t('hud.previewRejoin')}</Text>
           </TouchableOpacity>
         )}
-
-        <View pointerEvents="auto">
-          <TouchableOpacity
-            style={styles.spawnBtn}
-            onPress={() => { playSound('drop'); void dropMarble(); }}
-            activeOpacity={0.7}
-            accessibilityLabel={t('action.dropA11y')}
-          >
-            <Text style={styles.spawnBtnText}>{t('action.drop')}</Text>
-            <Text style={styles.spawnSubLabel}>{spawnSubLabel(fill, totalSpawned)}</Text>
-          </TouchableOpacity>
-        </View>
 
         {/* DEBUG level skip — PREVIEW BUILDS ONLY.
             These drive a client-side level override against a shared,
@@ -875,26 +857,6 @@ const styles = StyleSheet.create({
   levelLabel: { color: '#94A3B8', fontSize: 10, fontWeight: '800', marginRight: 6, letterSpacing: 1 },
   levelValue: { color: '#F8FAFC', fontSize: LEVEL_VALUE_FONT_SIZE, fontWeight: '900', marginRight: 6 },
   levelTarget: { color: '#64748B', fontSize: 12, fontVariant: ['tabular-nums'] },
-  spawnBtn: {
-    backgroundColor: '#22D3EE',
-    borderRadius: 999,
-    paddingHorizontal: SPAWN_BTN_PADDING_H,
-    paddingVertical: SPAWN_BTN_PADDING_V,
-    shadowColor: '#22D3EE',
-    shadowOpacity: 0.5,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 0 },
-    elevation: 8,
-    alignItems: 'center',
-  },
-  spawnBtnText: { color: '#0B1220', fontSize: SPAWN_BTN_FONT_SIZE, fontWeight: '900', letterSpacing: 3 },
-  spawnSubLabel: {
-    color: '#0B1220',
-    fontSize: SPAWN_SUB_LABEL_FONT_SIZE,
-    fontWeight: '700',
-    marginTop: 2,
-    opacity: 0.6,
-  },
   smallBtn: {
     width: SMALL_BTN_SIZE,
     height: SMALL_BTN_SIZE,

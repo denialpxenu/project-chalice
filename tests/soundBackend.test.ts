@@ -2,7 +2,10 @@ type Player = { seekTo: jest.Mock; play: jest.Mock; release: jest.Mock };
 
 const loadSound = (createAudioPlayer: jest.Mock) => {
   jest.resetModules();
-  jest.doMock('expo-audio', () => ({ createAudioPlayer }), { virtual: true });
+  jest.doMock('expo-audio', () => ({ createAudioPlayer }));
+  // Fail at the test boundary if Jest resolves the real native module instead of
+  // the mock; otherwise play() catches the import failure and masks the cause.
+  expect(require('expo-audio').createAudioPlayer).toBe(createAudioPlayer);
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   return require('../src/audio/sound') as typeof import('../src/audio/sound');
 };
